@@ -86,8 +86,8 @@ Over serial (115200):
 - `log` prints the counts every 5 seconds.
 - `unknown` lists the maker and service IDs of the unsorted devices.
 - `ages` shows how long addresses live, by kind: a check that each address is one device.
-- `apple` lists the devices sending Apple's `0x16` and `0x1C`, the other Apple messages
-  they send, and some raw adverts.
+- `apple` counts the devices sending Apple's `0x16` and `0x1C`, the other Apple messages
+  they send, and what they were sorted as.
 - `shot` sends the screen to `tools/screenshot.py`.
 - `tap X Y` touches the screen there.
 
