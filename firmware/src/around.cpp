@@ -1,6 +1,6 @@
 // What's around me, on the M5Stack CoreS3 / CoreS3 SE: listens to Bluetooth Low Energy and
 // sorts everything nearby by kind (phones, computers, watches, earbuds, trackers, TVs...)
-// and maker, as a live count. It scans passively and sends nothing.
+// and maker, as a live count. It scans passively; it only sends when asking one device.
 //
 // Most Bluetooth devices advertise several times a second, and an advert says more than you
 // might think. In order of trust:
@@ -14,9 +14,9 @@
 //   - Appearance (AD type 0x19): a standard field that says what the device is.
 //   - Service IDs: heart rate, cycling and scale services are fitness kit, HID is a keyboard
 //     or mouse, Xiaomi, SwitchBot and BTHome are home sensors, Google Fast Pair is earbuds.
-//   - Names: some devices send a name, such as "[TV] Samsung" or "WH-1000XM4". Names are used
-//     to sort the device, then dropped: never shown, kept or logged, as they often contain a
-//     person's name.
+//   - Names: some devices send a name, such as "[TV] Samsung" or "WH-1000XM4". A name helps
+//     sort the device and is shown on screen while the device is heard. Like everything else
+//     it is held in memory for a minute only: never saved, logged or sent.
 //   - The maker ID alone, for makers that make one kind of thing (Garmin, Bose, Logitech).
 // Apple adverts with no message we can read are "Apple, other". Anything else is "Unknown",
 // with its maker if the advert has one.
@@ -24,6 +24,13 @@
 // Phones and computers change their Bluetooth address every 15 minutes or so, so devices are
 // counted over the last minute: one device can briefly count twice when it changes.
 // Addresses are scrambled with a random number picked at each start, and nothing is stored.
+//
+// Tap a kind to list its devices, nearest first; tap a device for its detail: name, maker,
+// signal and rough distance, closer or farther, how long it has been around, whether its
+// address is fixed, and which Apple messages it sends. Only then, and only that one device,
+// is asked for more: if it takes connections, the board connects, reads its name, maker,
+// model and firmware (the standard Generic Access and Device Information services), and
+// disconnects. Everywhere else it only listens.
 //
 // Serial: "log" prints the counts every 5 s; "unknown" lists the maker and service IDs of
 // unsorted devices; "ages" shows how long addresses live, by kind; "apple" studies Apple's
@@ -57,7 +64,7 @@ static const Maker MAKERS[] = {
   {0x0171, "Amazon", K_UNKNOWN},     {0x038F, "Xiaomi", K_UNKNOWN},    {0x0499, "Ruuvi", K_HOME},
   {0x0969, "SwitchBot", K_HOME},     {0xEC88, "Govee", K_HOME},        {0x0059, "Nordic", K_UNKNOWN},
   {0x02E5, "Espressif", K_UNKNOWN},  {0x000F, "Broadcom", K_UNKNOWN},  {0x000A, "Qualcomm", K_UNKNOWN},
-  {0x05A7, "Sonos", K_MEDIA},        {0x08AA, "DJI", K_UNKNOWN},       {0xFFFE, "Sennheiser", K_EARBUDS},   // 0xFFFE: not a company ID, so only its service ID (FDCE) finds it
+  {0x05A7, "Sonos", K_MEDIA},        {0x08AA, "DJI", K_UNKNOWN}, {0x067C, "Tile", K_TRACKER},       {0xFFFE, "Sennheiser", K_EARBUDS},   // 0xFFFE: not a company ID, so only its service ID (FDCE) finds it
 };
 static const int NMAKER = sizeof MAKERS / sizeof MAKERS[0];
 static const uint8_t NO_MAKER = 0xFF;
@@ -252,6 +259,7 @@ static int classify(const Parsed &a) {
 static uint8_t makerOf(const Parsed &a) {
   if (a.company >= 0) return makerIndex(a.company);
   if (hasUuid(a, 0xFD5A)) return makerIndex(0x0075);
+  if (hasUuid(a, 0xFEED) || hasUuid(a, 0xFEEC)) return makerIndex(0x067C);
   if (hasUuid(a, 0xFEAA) || hasUuid(a, 0xFE2C) || hasUuid(a, 0xFD6F) || hasUuid(a, 0xFEF3) || hasUuid(a, 0xFCF1))
     return makerIndex(0x00E0);
   if (hasUuid(a, 0xFE07)) return makerIndex(0x05A7);
@@ -265,7 +273,7 @@ static uint8_t makerOf(const Parsed &a) {
 }
 
 // ---- listening ---------------------------------------------------------------------------
-struct Advert { uint32_t key, apple; int8_t rssi; uint8_t kind, maker, rawLen; uint16_t company, uuid; uint8_t raw[31]; };
+struct Advert { uint32_t key, apple; int8_t rssi; uint8_t kind, maker, fixed; uint16_t company, uuid; char name[24]; uint8_t addr[6], addrType, conn; };
 static QueueHandle_t adverts;
 static uint32_t salt;
 static volatile uint32_t heard, dropped;
@@ -291,20 +299,39 @@ class Scanned : public NimBLEScanCallbacks {
     x.uuid = a.nUuid ? a.uuids[0] : 0;
     if (a.company == 0x004C && a.mlen >= 1) x.uuid = 0xA000 | a.mdata[0];   // Apple: first message type
     x.apple = appleTypes(a);
-    x.rawLen = 0;
-    if (x.apple & (1u << 0x16 | 1u << 0x1C)) {          // undocumented types: keep the advert to study
-      x.rawLen = min((int)p.size(), 31);
-      memcpy(x.raw, p.data(), x.rawLen);
+    // Fixed address: public, or random static (top two bits 11). Phones use ones that change.
+    const NimBLEAddress &ad = dev->getAddress();
+    x.fixed = ad.getType() == BLE_ADDR_PUBLIC || (ad.getVal()[5] >> 6) == 3;
+    for (int i = 0; i < 24; i++) {                    // the name, printable ASCII only
+      char c = a.name[i];
+      x.name[i] = !c ? 0 : (c >= 32 && c < 127) ? c : '?';
+      if (!c) break;
     }
+    x.name[23] = 0;
+    bool readable = false;                            // no letters or digits: not a name
+    for (char *c = x.name; *c; c++) readable |= isalnum((unsigned char)*c);
+    if (!readable) x.name[0] = 0;
+    memcpy(x.addr, ad.getVal(), 6);                   // the real address: in memory only, to ask
+    x.addrType = ad.getType();
+    x.conn = dev->isConnectable();
     if (xQueueSend(adverts, &x, 0) != pdTRUE) dropped = dropped + 1;
   }
   void onScanEnd(const NimBLEScanResults &, int) override {
-    NimBLEDevice::getScan()->start(0, false, true);   // keep going
+    if (!asking) NimBLEDevice::getScan()->start(0, false, true);   // keep going
   }
+ public:
+  volatile bool asking = false;
 } scanned;
 
 // ---- devices -----------------------------------------------------------------------------
-struct Device { uint32_t key, first, last, n, apple; int8_t rssi; uint8_t kind, maker, rawLen; uint16_t company, uuid; uint8_t raw[31]; };
+struct Device {
+  uint32_t key, first, last, n, apple, tMark;
+  int8_t rssi, rssiMark, rssiWas;                    // now, 5 s ago and 10 s ago: closer or farther
+  uint8_t kind, maker, fixed;
+  uint16_t company, uuid;
+  char name[24];                                     // shown while heard, never stored
+  uint8_t addr[6], addrType, conn;
+};
 enum { MAXDEV = 1500 };
 static Device *dev;                                  // in PSRAM
 static int nDev;
@@ -327,6 +354,8 @@ static void add(const Advert &x, uint32_t now) {
     d->kind = K_UNKNOWN;
     d->maker = NO_MAKER;
     d->company = 0xFFFF;
+    d->rssiMark = d->rssiWas = x.rssi;
+    d->tMark = now;
   }
   // A device sends several kinds of advert; keep the most telling.
   auto vague = [](int k) { return k == K_UNKNOWN ? 0 : k == K_APPLE_OTHER ? 1 : 2; };   // how telling
@@ -335,10 +364,15 @@ static void add(const Advert &x, uint32_t now) {
   if (x.company != 0xFFFF) d->company = x.company;
   if (x.uuid) d->uuid = x.uuid;
   d->apple |= x.apple;
-  if (x.rawLen && !d->rawLen) { d->rawLen = x.rawLen; memcpy(d->raw, x.raw, x.rawLen); }
+  d->fixed = x.fixed;
+  memcpy(d->addr, x.addr, 6);
+  d->addrType = x.addrType;
+  d->conn |= x.conn;
+  if (x.name[0]) memcpy(d->name, x.name, sizeof d->name);
   d->last = now;
   d->n++;
   d->rssi = (3 * d->rssi + x.rssi) / 4;
+  if (now - d->tMark >= 5000) { d->rssiWas = d->rssiMark; d->rssiMark = d->rssi; d->tMark = now; }
 }
 
 static void forgetOld(uint32_t now) {
@@ -358,6 +392,8 @@ static const int LIST_Y = 44, ROW_H = 21, ROWS = 8;
 static M5Canvas canvas(&M5.Display);
 static const int MORE = -2;
 static int showing = -1;                             // kind shown in detail, -1: the summary, MORE: the rest
+static uint32_t showDev;                             // device shown in detail (its key), 0: none
+static uint32_t rowKey[8];                           // the devices on the rows of a kind
 static int order[K_NKIND], nOrder;                     // rows on screen: kinds, or K_NKIND for "More kinds"
 
 static void drawTop(const char *l1, const char *l2) {
@@ -380,8 +416,8 @@ static void drawButton(int x, int w, const char *label, uint16_t bg) {
 
 static void drawButtons() {
   M5.Display.fillRect(0, BTN_Y, W, H - BTN_Y, TFT_BLACK);
-  drawButton(6, W / 2 - 9, showing == -1 ? "" : "Back", showing == -1 ? TFT_BLACK : TFT_DARKGREY);
-  drawButton(W / 2 + 3, W / 2 - 9, closeOnly ? "Close by" : "All", closeOnly ? TFT_BLUE : TFT_DARKGREY);
+  drawButton(6, W / 2 - 9, showing == -1 && !showDev ? "" : "Back", showing == -1 && !showDev ? TFT_BLACK : TFT_DARKGREY);
+  drawButton(W / 2 + 3, W / 2 - 9, closeOnly ? "Show all" : "Close by", TFT_DARKGREY);
 }
 
 // One row: a coloured dot, a label, a count, and a bar scaled to the biggest count.
@@ -448,36 +484,230 @@ static void drawSummary(uint32_t now, bool rest) {
   canvas.pushSprite(0, AREA_Y);
 }
 
-// One kind: its makers, and how close the nearest one is.
+// Cut a label down to fit a width, ending it with ".." if cut.
+static void fit(char *s, int w) {
+  if (canvas.textWidth(s) <= w) return;
+  char t[64];
+  for (int n = strlen(s); n > 0; n--) {
+    s[n - 1] = 0;
+    snprintf(t, sizeof t, "%s..", s);
+    if (canvas.textWidth(t) <= w) break;
+  }
+  strcpy(s, t);
+}
+
+static const char *labelOf(const Device &d) {
+  return d.name[0] ? d.name : d.maker != NO_MAKER ? MAKERS[d.maker].name : "No name or maker";
+}
+
+// One kind: its devices, nearest first.
 static void drawKind(int kind) {
-  int byMaker[NMAKER + 1] = {}, total = 0, best = -127;
+  int near[ROWS], n = 0, total = 0, best = -127;
+  bool makers[NMAKER + 1] = {};
   for (int i = 0; i < nDev; i++) {
     const Device &d = dev[i];
     if (d.kind != kind || !counts(d)) continue;
-    byMaker[d.maker == NO_MAKER ? NMAKER : d.maker]++;
     total++;
+    makers[d.maker == NO_MAKER ? NMAKER : d.maker] = true;
     best = max(best, (int)d.rssi);
+    int k = n < ROWS ? n++ : ROWS;                      // keep the nearest ROWS, in order
+    if (k == ROWS && d.rssi <= dev[near[ROWS - 1]].rssi) continue;
+    if (k == ROWS) k = ROWS - 1;
+    for (; k > 0 && dev[near[k - 1]].rssi < d.rssi; k--) near[k] = near[k - 1];
+    near[k] = i;
   }
-  int ord[NMAKER + 1], n = 0;
-  for (int m = 0; m <= NMAKER; m++) if (byMaker[m]) ord[n++] = m;
-  for (int a = 1; a < n; a++)
-    for (int b = a; b > 0 && byMaker[ord[b]] > byMaker[ord[b - 1]]; b--) std::swap(ord[b], ord[b - 1]);
-  if (n > ROWS) n = ROWS;
+  int nMakers = 0;
+  for (bool m : makers) nMakers += m;
   char s[48];
   canvas.fillSprite(TFT_BLACK);
   canvas.setTextDatum(middle_center);
-  canvas.setFont(&fonts::FreeSansBold12pt7b);
   canvas.setTextColor(KIND_RGB[kind]);
   canvas.setFont(&fonts::FreeSansBold9pt7b);
   canvas.drawString(KIND[kind], W / 2, 12);
   canvas.setFont(&fonts::Font2);
   canvas.setTextColor(TFT_LIGHTGREY);
-  if (total) snprintf(s, sizeof s, "%d heard, nearest %d dBm", total, best);
+  if (total) snprintf(s, sizeof s, "%d heard, %d maker%s, nearest first", total, nMakers, nMakers == 1 ? "" : "s");
   else strcpy(s, "none in the last minute");
   canvas.drawString(s, W / 2, 32);
-  int most = n ? byMaker[ord[0]] : 0;
-  for (int k = 0; k < n; k++)
-    drawRow(k, KIND_RGB[kind], ord[k] == NMAKER ? "No maker ID" : MAKERS[ord[k]].name, byMaker[ord[k]], most);
+  for (int k = 0; k < ROWS; k++) rowKey[k] = 0;
+  for (int k = 0; k < n; k++) {
+    const Device &d = dev[near[k]];
+    rowKey[k] = d.key;
+    int y = LIST_Y + k * ROW_H, my = y + (ROW_H - 2) / 2;
+    int bar = constrain(d.rssi + 100, 0, 70) * (W - 12) / 70;   // -100 to -30 dBm
+    canvas.fillRoundRect(6, y, bar, ROW_H - 2, 3, 0x18E3);
+    canvas.fillCircle(14, my, 5, d.rssi >= CLOSE_DBM ? TFT_GREEN : TFT_DARKGREY);
+    canvas.setTextDatum(middle_left);
+    canvas.setTextColor(d.name[0] ? TFT_WHITE : TFT_LIGHTGREY);
+    strlcpy(s, labelOf(d), sizeof s);
+    fit(s, W - 26 - 66);
+    canvas.drawString(s, 26, my);
+    canvas.setTextDatum(middle_right);
+    canvas.setTextColor(TFT_WHITE);
+    snprintf(s, sizeof s, "%d dBm", d.rssi);
+    canvas.drawString(s, W - 10, my);
+  }
+  canvas.pushSprite(0, AREA_Y);
+}
+
+static const char *appleMessage(int t) {
+  switch (t) {
+    case 0x02: return "iBeacon";        case 0x05: return "AirDrop";       case 0x06: return "HomeKit";
+    case 0x07: return "AirPods pairing"; case 0x09: return "AirPlay";      case 0x0B: return "Watch unlock";
+    case 0x0C: return "Handoff";        case 0x0D: return "Tethering";     case 0x0E: return "Hotspot";
+    case 0x0F: return "Nearby Action";  case 0x10: return "Nearby Info";   case 0x12: return "Find My";
+    case 0x16: return "Wi-Fi link (0x16)"; case 0x1C: return "0x1C";
+  }
+  return nullptr;
+}
+
+static void ago(char *s, int n, uint32_t ms) {
+  uint32_t sec = ms / 1000;
+  if (sec < 60) snprintf(s, n, "%u s", (unsigned)sec);
+  else if (sec < 3600) snprintf(s, n, "%u min %u s", (unsigned)(sec / 60), (unsigned)(sec % 60));
+  else snprintf(s, n, "%u h %u min", (unsigned)(sec / 3600), (unsigned)(sec / 60 % 60));
+}
+
+// ---- asking one device -------------------------------------------------------------------
+// Only for the device on the detail screen: connect, read the standard name and device
+// information, disconnect. Answers live in memory only, while that device is shown.
+enum { ASK_NONE, ASK_BUSY, ASK_DONE, ASK_FAILED, ASK_CANT };
+struct Asked { uint32_t key; volatile int state; char name[32], maker[32], model[32], firmware[24]; };
+static Asked asked;
+static uint8_t askAddr[6], askType;
+
+static void readText(NimBLEClient *c, uint16_t svc, uint16_t chr, char *out, int n) {
+  out[0] = 0;
+  NimBLERemoteService *s = c->getService(NimBLEUUID(svc));
+  if (!s) return;
+  NimBLERemoteCharacteristic *ch = s->getCharacteristic(NimBLEUUID(chr));
+  if (!ch || !ch->canRead()) return;
+  std::string v = ch->readValue();
+  int k = 0;
+  for (char x : v) {
+    if (!x || k >= n - 1) break;
+    out[k++] = (x >= 32 && x < 127) ? x : '?';
+  }
+  out[k] = 0;
+}
+
+static void asker(void *) {
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  scanned.asking = true;
+  scan->stop();
+  NimBLEClient *c = NimBLEDevice::createClient();
+  c->setConnectTimeout(4000);
+  bool ok = c->connect(NimBLEAddress(askAddr, askType), true, false, false);
+  if (ok) {
+    readText(c, 0x1800, 0x2A00, asked.name, sizeof asked.name);
+    readText(c, 0x180A, 0x2A29, asked.maker, sizeof asked.maker);
+    readText(c, 0x180A, 0x2A24, asked.model, sizeof asked.model);
+    readText(c, 0x180A, 0x2A26, asked.firmware, sizeof asked.firmware);
+    if (!asked.firmware[0]) readText(c, 0x180A, 0x2A28, asked.firmware, sizeof asked.firmware);
+    c->disconnect();
+  }
+  NimBLEDevice::deleteClient(c);
+  asked.state = ok ? ASK_DONE : ASK_FAILED;
+  scanned.asking = false;
+  scan->start(0, false, true);
+  vTaskDelete(nullptr);
+}
+
+static void startAsking(const Device &d) {
+  if (asked.state == ASK_BUSY) return;              // still asking the last one
+  asked = {};
+  asked.key = d.key;
+  if (!d.conn) { asked.state = ASK_CANT; return; }
+  memcpy(askAddr, d.addr, 6);
+  askType = d.addrType;
+  asked.state = ASK_BUSY;
+  xTaskCreatePinnedToCore(asker, "ask", 6144, nullptr, 1, nullptr, 0);
+}
+
+// One device, in detail.
+static void drawDevice(uint32_t now) {
+  const Device *d = nullptr;
+  for (int i = 0; i < nDev; i++) if (dev[i].key == showDev) { d = &dev[i]; break; }
+  canvas.fillSprite(TFT_BLACK);
+  canvas.setTextDatum(top_left);
+  if (!d) {
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(TFT_LIGHTGREY);
+    canvas.drawString("Gone: not heard for a minute.", 8, 8);
+    canvas.pushSprite(0, AREA_Y);
+    return;
+  }
+  char s[64], t[24];
+  int y = 2;
+  auto line = [&](const char *label, const char *value, uint16_t colour = TFT_WHITE) {
+    canvas.setTextColor(TFT_LIGHTGREY);
+    canvas.drawString(label, 8, y);
+    canvas.setTextColor(colour);
+    strlcpy(s, value, sizeof s);
+    fit(s, W - 86);
+    canvas.drawString(s, 78, y);
+    y += 17;
+  };
+  canvas.setFont(&fonts::FreeSansBold9pt7b);
+  bool got = asked.key == d->key && asked.state == ASK_DONE;
+  const char *title = d->name[0] ? d->name : got && asked.name[0] ? asked.name : "(sends no name)";
+  canvas.setTextColor(title[0] != '(' ? TFT_WHITE : TFT_LIGHTGREY);
+  strlcpy(s, title, sizeof s);
+  fit(s, W - 16);
+  canvas.drawString(s, 8, y);
+  y += 26;
+  canvas.setFont(&fonts::Font2);
+  if (asked.key == d->key) {
+    if (asked.state == ASK_BUSY) line("Asking", "connecting...", TFT_CYAN);
+    else if (asked.state == ASK_FAILED) line("Asking", "it didn't answer", TFT_ORANGE);
+    else if (asked.state == ASK_CANT) line("Asking", "takes no connections", TFT_DARKGREY);
+    else if (got && !asked.name[0] && !asked.maker[0] && !asked.model[0] && !asked.firmware[0])
+      line("Asking", "it told us nothing", TFT_DARKGREY);
+    else if (got) {
+      if (d->name[0] && asked.name[0] && strcmp(asked.name, d->name)) line("Its name", asked.name, TFT_CYAN);
+      if (asked.maker[0] || asked.model[0]) {
+        snprintf(s, sizeof s, "%s%s%s", asked.maker, asked.maker[0] && asked.model[0] ? " " : "", asked.model);
+        line("Model", s, TFT_CYAN);
+      }
+      if (asked.firmware[0]) line("Firmware", asked.firmware, TFT_CYAN);
+    }
+  }
+  line("Kind", KIND[d->kind], KIND_RGB[d->kind]);
+  line("Maker", d->maker != NO_MAKER ? MAKERS[d->maker].name : d->company != 0xFFFF ? "not in my list" : "no maker ID");
+  // Rough distance: about -59 dBm at 1 m, with walls and bodies in the way (path loss 2.5).
+  float m = powf(10.0f, (-59 - d->rssi) / 25.0f);
+  if (m < 1) snprintf(s, sizeof s, "%d dBm, under 1 m", d->rssi);
+  else snprintf(s, sizeof s, "%d dBm, about %.0f m", d->rssi, m);
+  line("Signal", s);
+  int trend = d->rssi - d->rssiWas;
+  line("Moving", now - d->first < 10000 ? "just heard" : trend >= 5 ? "getting closer" : trend <= -5 ? "moving away" : "staying put",
+       trend >= 5 ? TFT_GREEN : trend <= -5 ? TFT_ORANGE : TFT_WHITE);
+  ago(t, sizeof t, now - d->first);
+  snprintf(s, sizeof s, "%s", t);
+  line("Around", s);
+  uint32_t span = max(now - d->first, (uint32_t)1000);
+  snprintf(s, sizeof s, "%u, %.1f a second", (unsigned)d->n, d->n * 1000.0f / span);
+  line("Adverts", s);
+  line("Address", d->fixed ? "fixed (a gadget)" : "changes (private)");
+  if (d->company != 0xFFFF) { snprintf(s, sizeof s, "%04X", d->company); line("Maker ID", s); }
+  else if (d->uuid) { snprintf(s, sizeof s, "%04X", d->uuid); line("Service", s); }
+  if (d->apple) {                                    // Apple messages, wrapped
+    canvas.setTextColor(TFT_LIGHTGREY);
+    canvas.drawString("Apple", 8, y);
+    canvas.setTextColor(TFT_WHITE);
+    int x = 78;
+    for (int k = 0; k < 32; k++) {
+      if (!((d->apple >> k) & 1)) continue;
+      const char *a = appleMessage(k);
+      if (!a) { snprintf(t, sizeof t, "0x%02X", k); a = t; }
+      snprintf(s, sizeof s, x == 78 ? "%s" : ", %s", a);
+      int w = canvas.textWidth(s);
+      if (x + w > W - 6 && x > 78) { y += 16; x = 78; snprintf(s, sizeof s, "%s", a); w = canvas.textWidth(s); }
+      if (y > AREA_H - 16) break;
+      canvas.drawString(s, x, y);
+      x += w;
+    }
+  }
   canvas.pushSprite(0, AREA_Y);
 }
 
@@ -530,10 +760,10 @@ static void printAges(uint32_t now) {
 }
 
 // Apple's undocumented message types 0x16 and 0x1C: which known types the same devices send
-// (in the same advert or another), what they were sorted as, and some raw adverts.
+// (in the same advert or another), and what they were sorted as.
 static void printApple() {
   for (int t : {0x16, 0x1C}) {
-    int n = 0, with[32] = {}, byKind[K_NKIND] = {}, shownRaw = 0;
+    int n = 0, with[32] = {}, byKind[K_NKIND] = {};
     for (int i = 0; i < nDev; i++) {
       const Device &d = dev[i];
       if (!((d.apple >> t) & 1)) continue;
@@ -546,14 +776,6 @@ static void printApple() {
     Serial.print("\n  sorted as:");
     for (int k = 0; k < K_NKIND; k++) if (byKind[k]) Serial.printf(" %s x%d,", KIND[k], byKind[k]);
     Serial.println();
-    for (int i = 0; i < nDev && shownRaw < 8; i++) {
-      const Device &d = dev[i];
-      if (!((d.apple >> t) & 1) || !d.rawLen) continue;
-      Serial.printf("  %4d dBm ", d.rssi);
-      for (int k = 0; k < d.rawLen; k++) Serial.printf("%02X", d.raw[k]);
-      Serial.println();
-      shownRaw++;
-    }
   }
 }
 
@@ -586,6 +808,8 @@ static bool clicked(int &x, int &y) {
 
 static void showSummary() {
   showing = -1;
+  showDev = 0;
+  if (asked.state != ASK_BUSY) asked = {};
   drawTop("What's around me", "Listening only. Nothing is kept.");
   drawButtons();
 }
@@ -621,12 +845,22 @@ void loop() {
   int cx, cy;
   if (clicked(cx, cy)) {
     if (cy >= BTN_Y && cx >= W / 2) { closeOnly = !closeOnly; drawButtons(); }
+    else if (cy >= BTN_Y && showDev) { showDev = 0; if (asked.state != ASK_BUSY) asked = {}; drawTop("What's around me", "Nearest first. Tap one for detail."); drawButtons(); }
     else if (cy >= BTN_Y && showing != -1) showSummary();
+    else if (showing >= 0 && !showDev && cy >= AREA_Y + LIST_Y && cy < BTN_Y) {
+      int k = (cy - AREA_Y - LIST_Y) / ROW_H;
+      if (k < ROWS && rowKey[k]) {
+        showDev = rowKey[k];
+        for (int i = 0; i < nDev; i++) if (dev[i].key == showDev) { startAsking(dev[i]); break; }
+        drawTop("What's around me", "Asking this device only.");
+        drawButtons();
+      }
+    }
     else if (showing < 0 && cy >= AREA_Y + LIST_Y && cy < BTN_Y) {
       int k = (cy - AREA_Y - LIST_Y) / ROW_H;
       if (k < nOrder) {
         showing = order[k] == K_NKIND ? MORE : order[k];
-        drawTop("What's around me", showing == MORE ? "The smaller kinds." : "Makers of this kind.");
+        drawTop("What's around me", showing == MORE ? "The smaller kinds." : "Nearest first. Tap one for detail.");
         drawButtons();
       }
     }
@@ -635,7 +869,7 @@ void loop() {
   if (now - lastDraw >= 1000) {
     lastDraw = now;
     forgetOld(now);
-    if (showing >= 0) drawKind(showing); else drawSummary(now, showing == MORE);
+    if (showDev) drawDevice(now); else if (showing >= 0) drawKind(showing); else drawSummary(now, showing == MORE);
   }
   if (logging && now - lastLog >= 5000) { lastLog = now; printCounts(); }
   delay(2);
