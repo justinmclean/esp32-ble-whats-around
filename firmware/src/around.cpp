@@ -407,6 +407,16 @@ static int showing = -1;                             // kind shown in detail, -1
 static uint32_t showDev;                             // device shown in detail (its key), 0: none
 static uint32_t rowKey[8];                           // the devices on the rows of a kind
 static int order[K_NKIND], nOrder;                     // rows on screen: kinds, or K_NKIND for "More kinds"
+static int page;                                     // which ROWS of a kind's devices are shown
+static bool paging;                                  // a kind with more than ROWS: "Next 8" shown
+
+// Three buttons on a kind's list with more than ROWS, else two: 0 Back, 1 Next 8, 2 Close by.
+static bool threeButtons() { return paging && showing >= 0 && !showDev; }
+static const int BACK_W = 62, NEXT_W = 70;            // of three: "Close by" gets the rest
+static int buttonAt(int x) {
+  if (threeButtons()) return x < 9 + BACK_W ? 0 : x < 15 + BACK_W + NEXT_W ? 1 : 2;
+  return x < W / 2 ? 0 : 2;
+}
 
 static void drawTop(const char *l1, const char *l2) {
   M5.Display.fillRect(0, 0, W, TOP_H, TFT_NAVY);
@@ -428,8 +438,16 @@ static void drawButton(int x, int w, const char *label, uint16_t bg) {
 
 static void drawButtons() {
   M5.Display.fillRect(0, BTN_Y, W, H - BTN_Y, TFT_BLACK);
-  drawButton(6, W / 2 - 9, showing == -1 && !showDev ? "" : "Back", showing == -1 && !showDev ? TFT_BLACK : TFT_DARKGREY);
-  drawButton(W / 2 + 3, W / 2 - 9, closeOnly ? "Show all" : "Close by", TFT_DARKGREY);
+  const char *back = showing == -1 && !showDev ? "" : "Back", *close = closeOnly ? "Show all" : "Close by";
+  uint16_t backBg = showing == -1 && !showDev ? TFT_BLACK : TFT_DARKGREY;
+  if (threeButtons()) {
+    drawButton(6, BACK_W, back, backBg);
+    drawButton(12 + BACK_W, NEXT_W, "Next 8", TFT_DARKGREY);
+    drawButton(18 + BACK_W + NEXT_W, W - 24 - BACK_W - NEXT_W, close, TFT_DARKGREY);
+  } else {
+    drawButton(6, W / 2 - 9, back, backBg);
+    drawButton(W / 2 + 3, W / 2 - 9, close, TFT_DARKGREY);
+  }
 }
 
 // One row: a coloured dot, a label, a count, and a bar scaled to the biggest count.
@@ -513,21 +531,23 @@ static const char *labelOf(const Device &d) {
 }
 
 // One kind: its devices, nearest first.
+// One kind's devices, nearest first, ROWS at a time: page picks which ROWS ("Next 8").
 static void drawKind(int kind) {
+  static int all[MAXDEV];
   int near[ROWS], n = 0, total = 0, best = -127;
   bool makers[NMAKER + 1] = {};
   for (int i = 0; i < nDev; i++) {
     const Device &d = dev[i];
     if (d.kind != kind || !counts(d)) continue;
-    total++;
     makers[d.maker == NO_MAKER ? NMAKER : d.maker] = true;
     best = max(best, (int)d.rssi);
-    int k = n < ROWS ? n++ : ROWS;                      // keep the nearest ROWS, in order
-    if (k == ROWS && d.rssi <= dev[near[ROWS - 1]].rssi) continue;
-    if (k == ROWS) k = ROWS - 1;
-    for (; k > 0 && dev[near[k - 1]].rssi < d.rssi; k--) near[k] = near[k - 1];
-    near[k] = i;
+    int k = total++;
+    for (; k > 0 && dev[all[k - 1]].rssi < d.rssi; k--) all[k] = all[k - 1];
+    all[k] = i;
   }
+  if (page * ROWS >= total) page = 0;                  // past the end (or fewer now): back to the start
+  for (int k = page * ROWS; k < total && n < ROWS; k++) near[n++] = all[k];
+  if (paging != (total > ROWS)) { paging = total > ROWS; drawButtons(); }
   int nMakers = 0;
   for (bool m : makers) nMakers += m;
   char s[48];
@@ -538,7 +558,10 @@ static void drawKind(int kind) {
   canvas.drawString(KIND[kind], W / 2, 12);
   canvas.setFont(&fonts::Font2);
   canvas.setTextColor(TFT_LIGHTGREY);
-  if (total) snprintf(s, sizeof s, "%d heard, %d maker%s, nearest first", total, nMakers, nMakers == 1 ? "" : "s");
+  if (total > ROWS)
+    snprintf(s, sizeof s, "%d-%d of %d, %d maker%s", page * ROWS + 1, page * ROWS + n, total, nMakers,
+             nMakers == 1 ? "" : "s");
+  else if (total) snprintf(s, sizeof s, "%d heard, %d maker%s, nearest first", total, nMakers, nMakers == 1 ? "" : "s");
   else strcpy(s, "none in the last minute");
   canvas.drawString(s, W / 2, 32);
   for (int k = 0; k < ROWS; k++) rowKey[k] = 0;
@@ -820,6 +843,8 @@ static bool clicked(int &x, int &y) {
 
 static void showSummary() {
   showing = -1;
+  paging = false;
+  page = 0;
   showDev = 0;
   if (asked.state != ASK_BUSY) asked = {};
   drawTop("What's around me", "Listening only. Nothing is kept.");
@@ -856,7 +881,8 @@ void loop() {
   while (xQueueReceive(adverts, &x, 0)) add(x, now);
   int cx, cy;
   if (clicked(cx, cy)) {
-    if (cy >= BTN_Y && cx >= W / 2) { closeOnly = !closeOnly; drawButtons(); }
+    if (cy >= BTN_Y && buttonAt(cx) == 2) { closeOnly = !closeOnly; page = 0; drawButtons(); }
+    else if (cy >= BTN_Y && buttonAt(cx) == 1) page++;                 // Next 8: drawKind wraps at the end
     else if (cy >= BTN_Y && showDev) { showDev = 0; if (asked.state != ASK_BUSY) asked = {}; drawTop("What's around me", "Nearest first. Tap one for detail."); drawButtons(); }
     else if (cy >= BTN_Y && showing != -1) showSummary();
     else if (showing >= 0 && !showDev && cy >= AREA_Y + LIST_Y && cy < BTN_Y) {
@@ -872,6 +898,7 @@ void loop() {
       int k = (cy - AREA_Y - LIST_Y) / ROW_H;
       if (k < nOrder) {
         showing = order[k] == K_NKIND ? MORE : order[k];
+        page = 0;
         drawTop("What's around me", showing == MORE ? "The smaller kinds." : "Nearest first. Tap one for detail.");
         drawButtons();
       }

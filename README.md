@@ -48,7 +48,7 @@ address every 15 minutes or so, so one device can briefly count twice when it ch
 ## Using it
 
 The summary lists each kind with its count, most first. Tap a kind to list its devices,
-nearest first, by name or maker. Tap a device for its detail: name, kind, maker, signal
+nearest first, by name or maker, eight at a time: **Next 8** steps through a longer list. Tap a device for its detail: name, kind, maker, signal
 and rough distance, whether it is getting closer or moving away, how long it has been
 around, how often it advertises, whether its address is fixed (a gadget) or changes (a
 phone or computer), and for Apple devices, which messages it sends, such as Handoff or
