@@ -50,7 +50,7 @@ enum Kind : uint8_t {
 };
 static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Android or Google", "Computers", "Tablets", "Watches",
                              "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness",
-                             "Home sensors, lights", "Keyboards, mice", "Beacons", "Cars",
+                             "Home sensors, lights", "Keyboards, mice", "Beacons", "Vehicles",
                              "Games", "Apple, other", "Unknown"};
 static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
                                     0xFD20, 0xFB2C, 0x87F0, 0x8C9F, 0x7BEF, 0xA145, 0x5D1C, 0x8410, 0x4208};
@@ -60,7 +60,7 @@ static const Maker MAKERS[] = {
   {0x004C, "Apple", K_UNKNOWN},      {0x0006, "Microsoft", K_UNKNOWN}, {0x0075, "Samsung", K_UNKNOWN},
   {0x00E0, "Google", K_UNKNOWN},     {0x0087, "Garmin", K_WATCH},      {0x006B, "Polar", K_FITNESS},
   {0x009E, "Bose", K_EARBUDS},       {0x012D, "Sony", K_UNKNOWN},      {0x0057, "Harman", K_EARBUDS},
-  {0x01DA, "Logitech", K_INPUT},     {0x00C4, "LG", K_UNKNOWN},        {0x027D, "Huawei", K_UNKNOWN},
+  {0x01DA, "Logitech", K_INPUT},     {0x00C4, "LG", K_MEDIA},        {0x027D, "Huawei", K_UNKNOWN},
   {0x0171, "Amazon", K_UNKNOWN},     {0x038F, "Xiaomi", K_UNKNOWN},    {0x0499, "Ruuvi", K_HOME},
   {0x0969, "SwitchBot", K_HOME},     {0xEC88, "Govee", K_HOME},        {0x0059, "Nordic", K_UNKNOWN},
   {0x02E5, "Espressif", K_UNKNOWN},  {0x000F, "Broadcom", K_UNKNOWN},  {0x000A, "Qualcomm", K_UNKNOWN},
@@ -230,10 +230,20 @@ static int classify(const Parsed &a) {
   // Names, then dropped.
   if (a.name[0]) {
     const char *n = a.name;
+    // TVs and speakers first, so a JBL Flip or Bose SoundLink is a speaker, not headphones.
     if (nameHas(n, "[TV]") || nameHas(n, "TV") || nameHas(n, "Soundbar") || nameHas(n, "Speaker") ||
-        nameHas(n, "Chromecast") || nameHas(n, "Roku")) return K_MEDIA;
+        nameHas(n, "Chromecast") || nameHas(n, "Roku") || nameHas(n, "BRAVIA") || nameHas(n, "Hisense") ||
+        nameHas(n, "webOS") || nameHas(n, "Ambilight") || nameHas(n, "JBL Flip") || nameHas(n, "JBL Charge") ||
+        nameHas(n, "JBL GO") || nameHas(n, "JBL Clip") || nameHas(n, "JBL Xtreme") || nameHas(n, "BOOM") ||
+        nameHas(n, "SoundLink") || nameHas(n, "Echo ")) return K_MEDIA;   // BOOM: Ultimate Ears
+    // Headphones and earbuds. WH-, WF-: Sony; ATH-: Audio-Technica; MOMENTUM: Sennheiser;
+    // OpenRun: Shokz; Liberty: Anker Soundcore.
     if (nameHas(n, "Buds") || nameHas(n, "AirPods") || nameHas(n, "Beats") || nameHas(n, "WH-") ||
-        nameHas(n, "WF-") || nameHas(n, "Headphone") || nameHas(n, "Jabra")) return K_EARBUDS;
+        nameHas(n, "WF-") || nameHas(n, "Headphone") || nameHas(n, "Jabra") || nameHas(n, "ATH-") ||
+        nameHas(n, "Bose") || nameHas(n, "JBL") || nameHas(n, "MOMENTUM") || nameHas(n, "LinkBuds") ||
+        nameHas(n, "Shokz") || nameHas(n, "OpenRun") || nameHas(n, "Skullcandy") || nameHas(n, "Beoplay") ||
+        nameHas(n, "Nothing Ear") || nameHas(n, "Liberty") || nameHas(n, "Headset") ||
+        nameHas(n, "Earbud")) return K_EARBUDS;
     if (nameHas(n, "Watch") || nameHas(n, "Band") || nameHas(n, "Fitbit") || nameHas(n, "Pebble") ||
         nameHas(n, "Forerunner") || nameHas(n, "fenix")) return K_WATCH;
     if (nameHas(n, "iPhone") || nameHas(n, "Pixel") || nameHas(n, "Galaxy") || nameHas(n, "Phone")) return K_PHONE;
@@ -241,7 +251,9 @@ static int classify(const Parsed &a) {
     if (nameHas(n, "MacBook") || nameHas(n, "iMac") || nameHas(n, "LAPTOP") || nameHas(n, "DESKTOP") ||
         nameHas(n, "ThinkPad")) return K_COMPUTER;
     if (nameHas(n, "Keyboard") || nameHas(n, "Mouse") || nameHas(n, "MX ")) return K_INPUT;
-    if (nameHas(n, "Tesla") || nameHas(n, "Car")) return K_CAR;
+    // Vehicles. lime-: Lime share bikes and scooters; MIScooter: Xiaomi; NBScooter: Segway-Ninebot.
+    if (nameHas(n, "Tesla") || nameHas(n, "Car") || nameHas(n, "lime-") || nameHas(n, "Scooter") ||
+        nameHas(n, "e-bike") || nameHas(n, "ebike")) return K_CAR;
     if (nameHas(n, "Bulb") || nameHas(n, "Light") || nameHas(n, "Plug") || nameHas(n, "Sensor") ||
         nameHas(n, "Thermo")) return K_HOME;
     if (nameHas(n, "Controller") || nameHas(n, "Switch") || nameHas(n, "DualSense")) return K_GAMING;
