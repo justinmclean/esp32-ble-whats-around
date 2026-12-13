@@ -20,7 +20,9 @@ sorts each device by the first one it finds:
 - **Apple's Continuity messages** (maker ID `0x004C`). One advert can carry several, each
   with a type: AirPods and Beats send proximity pairing (`0x07`), Apple TVs and HomePods
   send AirPlay (`0x09`), Apple Watches send Magic Switch (`0x0B`), and iPhones, iPads and
-  Macs send Nearby Info, Handoff, AirDrop and others.
+  Macs send Nearby Info, Handoff, AirDrop and others. Only iPhones (and iPads with mobile
+  data) offer Instant Hotspot (`0x0E`), so those count as phones, and a device looking for
+  a hotspot (`0x0D`) is a Mac or an iPad.
 - **Microsoft's device beacon** (`0x0006`), which says if it is a Windows PC, an Xbox or a
   phone.
 - **Appearance**, an optional field in the Bluetooth standard where a device states its
@@ -86,8 +88,8 @@ Over serial (115200):
 - `log` prints the counts every 5 seconds.
 - `unknown` lists the maker and service IDs of the unsorted devices.
 - `ages` shows how long addresses live, by kind: a check that each address is one device.
-- `apple` counts the devices sending Apple's `0x16` and `0x1C`, the other Apple messages
-  they send, and what they were sorted as.
+- `apple` counts the devices sending each Apple message type, the other types they send,
+  and what they were sorted as.
 - `shot` sends the screen to `tools/screenshot.py`.
 - `tap X Y` touches the screen there.
 

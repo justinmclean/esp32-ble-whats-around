@@ -10,6 +10,8 @@
 //   - Apple Continuity (maker data 0x004C): the type byte says what it is about. Proximity
 //     pairing (0x07) comes from AirPods and Beats, AirPlay (0x09) from Apple TVs, HomePods
 //     and Macs, and Nearby Info, Handoff, AirDrop and others from iPhones, iPads and Macs.
+//     Two tell them apart: only iPhones (and iPads with mobile data) offer Instant Hotspot
+//     (0x0E), and Macs and iPads look for one (0x0D).
 //   - Microsoft (0x0006): Windows PCs, Xbox and phones with Phone Link say their device type.
 //   - Appearance (AD type 0x19): a standard field that says what the device is.
 //   - Service IDs: heart rate, cycling and scale services are fitness kit, HID is a keyboard
@@ -33,8 +35,8 @@
 // disconnects. Everywhere else it only listens.
 //
 // Serial: "log" prints the counts every 5 s; "unknown" lists the maker and service IDs of
-// unsorted devices; "ages" shows how long addresses live, by kind; "apple" studies Apple's
-// undocumented 0x16 and 0x1C messages; "shot" saves the screen; "tap X Y" touches it.
+// unsorted devices; "ages" shows how long addresses live, by kind; "apple" counts the devices
+// sending each Apple message type; "shot" saves the screen; "tap X Y" touches it.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
 #include "esp_random.h"
@@ -45,14 +47,14 @@ static const int CLOSE_DBM = -70;                  // "close by": about the same
 
 // ---- kinds and makers --------------------------------------------------------------------
 enum Kind : uint8_t {
-  K_PHONE, K_APPLE_DEV, K_ANDROID, K_COMPUTER, K_TABLET, K_WATCH, K_EARBUDS, K_TRACKER, K_MEDIA, K_FITNESS, K_HOME, K_INPUT,
+  K_PHONE, K_APPLE_DEV, K_MAC_IPAD, K_ANDROID, K_COMPUTER, K_TABLET, K_WATCH, K_EARBUDS, K_TRACKER, K_MEDIA, K_FITNESS, K_HOME, K_INPUT,
   K_BEACON, K_CAR, K_GAMING, K_APPLE_OTHER, K_UNKNOWN, K_NKIND
 };
-static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Android or Google", "Computers", "Tablets", "Watches",
+static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Mac or iPad", "Android or Google", "Computers", "Tablets", "Watches",
                              "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness",
                              "Home sensors, lights", "Keyboards, mice", "Beacons", "Vehicles",
                              "Games", "Apple, other", "Unknown"};
-static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
+static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x9CDF, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
                                     0xFD20, 0xFB2C, 0x87F0, 0x8C9F, 0x7BEF, 0xA145, 0x5D1C, 0x8410, 0x4208};
 
 struct Maker { uint16_t id; const char *name; Kind kind; };   // kind: K_UNKNOWN if it makes many
@@ -65,6 +67,7 @@ static const Maker MAKERS[] = {
   {0x0969, "SwitchBot", K_HOME},     {0xEC88, "Govee", K_HOME},        {0x0059, "Nordic", K_UNKNOWN},
   {0x02E5, "Espressif", K_UNKNOWN},  {0x000F, "Broadcom", K_UNKNOWN},  {0x000A, "Qualcomm", K_UNKNOWN},
   {0x05A7, "Sonos", K_MEDIA},        {0x08AA, "DJI", K_UNKNOWN}, {0x067C, "Tile", K_TRACKER},       {0xFFFE, "Sennheiser", K_EARBUDS},   // 0xFFFE: not a company ID, so only its service ID (FDCE) finds it
+  {0xFFFD, "Chipolo", K_TRACKER},      // the same, by its service ID FE33
 };
 static const int NMAKER = sizeof MAKERS / sizeof MAKERS[0];
 static const uint8_t NO_MAKER = 0xFF;
@@ -113,6 +116,9 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
         a.sdataLen[a.nSdata++] = dn - 2;
       }
     } else if ((type == 0x08 || type == 0x09) && !a.name[0]) {
+      // Headphones that also do classic Bluetooth often name their LE side "LE_" or "LE-"
+      // and the product ("LE_ATH-M50xBT2"): show the product's own name.
+      if (dn > 3 && d[0] == 'L' && d[1] == 'E' && (d[2] == '_' || d[2] == '-')) d += 3, dn -= 3;
       int k = dn < 23 ? dn : 23;
       memcpy(a.name, d, k);
       a.name[k] = 0;
@@ -198,6 +204,8 @@ static int classify(const Parsed &a) {
     if (has(0x07)) return K_EARBUDS;                   // proximity pairing: AirPods, Beats
     if (has(0x0B)) return K_WATCH;                     // Magic Switch: Apple Watch
     if (has(0x09)) return K_MEDIA;                     // AirPlay target
+    if (has(0x0E)) return K_PHONE;                     // offers Instant Hotspot: an iPhone (or an iPad with mobile data)
+    if (has(0x0D)) return K_MAC_IPAD;                  // looks for a hotspot: a Mac or an iPad
     if (has(0x06)) return K_HOME;                      // HomeKit
     if (has(0x02)) return K_BEACON;                    // iBeacon
     if (has(0x05) || has(0x0C) || has(0x0D) || has(0x0E) || has(0x0F) || has(0x10)) return K_APPLE_DEV;
@@ -276,6 +284,7 @@ static uint8_t makerOf(const Parsed &a) {
     return makerIndex(0x00E0);
   if (hasUuid(a, 0xFE07)) return makerIndex(0x05A7);
   if (hasUuid(a, 0xFDCE)) return makerIndex(0xFFFE);
+  if (hasUuid(a, 0xFE33)) return makerIndex(0xFFFD);
   if (hasUuid(a, 0xFDDF)) return makerIndex(0x0057);
   if (hasUuid(a, 0xFDEE)) return makerIndex(0x027D);
   if (hasUuid(a, 0xFE08)) return makerIndex(0x0006);
@@ -526,8 +535,26 @@ static void fit(char *s, int w) {
   strcpy(s, t);
 }
 
+// A tracker with neither, such as one found only by the shared unwanted-tracker service ID
+// (FCB2, which many brands send), is "Other".
+// Names that are a model or serial number rather than who made it, and the brand to show
+// instead in lists (the detail screen keeps the full name).
+static const char *BRAND_OF[][2] = {{"ATH-", "Audio-Technica"}, {"WH-", "Sony"}, {"WF-", "Sony"},
+                                    {"LinkBuds", "Sony"}, {"MOMENTUM", "Sennheiser"}, {"OpenRun", "Shokz"},
+                                    {"Liberty", "Soundcore"}, {"lime-", "Lime"}, {"MIScooter", "Xiaomi"},
+                                    {"NBScooter", "Segway-Ninebot"}};
+
+static const char *brandOf(const Device &d) {
+  if (d.name[0] && (d.kind == K_EARBUDS || d.kind == K_CAR))
+    for (auto &b : BRAND_OF) if (!strncasecmp(d.name, b[0], strlen(b[0]))) return b[1];
+  return nullptr;
+}
+
 static const char *labelOf(const Device &d) {
-  return d.name[0] ? d.name : d.maker != NO_MAKER ? MAKERS[d.maker].name : "No name or maker";
+  if (const char *b = brandOf(d)) return b;
+  if (d.name[0]) return d.name;
+  if (d.maker != NO_MAKER) return MAKERS[d.maker].name;
+  return d.kind == K_TRACKER ? "Other" : "No name or maker";
 }
 
 // One kind: its devices, nearest first.
@@ -685,13 +712,15 @@ static void drawDevice(uint32_t now) {
   };
   canvas.setFont(&fonts::FreeSansBold9pt7b);
   bool got = asked.key == d->key && asked.state == ASK_DONE;
-  const char *title = d->name[0] ? d->name : got && asked.name[0] ? asked.name : "(sends no name)";
+  const char *brand = brandOf(*d);                  // then the name it sends is shown as its ID
+  const char *title = brand ? brand : d->name[0] ? d->name : got && asked.name[0] ? asked.name : "(sends no name)";
   canvas.setTextColor(title[0] != '(' ? TFT_WHITE : TFT_LIGHTGREY);
   strlcpy(s, title, sizeof s);
   fit(s, W - 16);
   canvas.drawString(s, 8, y);
   y += 26;
   canvas.setFont(&fonts::Font2);
+  if (brand) line("ID", d->name);
   if (asked.key == d->key) {
     if (asked.state == ASK_BUSY) line("Asking", "connecting...", TFT_CYAN);
     else if (asked.state == ASK_FAILED) line("Asking", "it didn't answer", TFT_ORANGE);
@@ -794,10 +823,13 @@ static void printAges(uint32_t now) {
   }
 }
 
-// Apple's undocumented message types 0x16 and 0x1C: which known types the same devices send
-// (in the same advert or another), and what they were sorted as.
+// Each Apple message type heard: how many devices send it, which other types the same
+// devices send (in the same advert or another), and what they were sorted as.
 static void printApple() {
-  for (int t : {0x16, 0x1C}) {
+  uint32_t seen = 0;
+  for (int i = 0; i < nDev; i++) seen |= dev[i].apple;
+  for (int t = 0; t < 32; t++) {
+    if (!((seen >> t) & 1)) continue;
     int n = 0, with[32] = {}, byKind[K_NKIND] = {};
     for (int i = 0; i < nDev; i++) {
       const Device &d = dev[i];
@@ -806,7 +838,8 @@ static void printApple() {
       byKind[d.kind]++;
       for (int k = 0; k < 32; k++) if (k != t && ((d.apple >> k) & 1)) with[k]++;
     }
-    Serial.printf("--- Apple type 0x%02X: %d devices\n  also sent:", t, n);
+    const char *name = appleMessage(t);
+    Serial.printf("--- Apple type 0x%02X%s%s: %d devices\n  also sent:", t, name ? ", " : "", name ? name : "", n);
     for (int k = 0; k < 32; k++) if (with[k]) Serial.printf(" 0x%02X x%d", k, with[k]);
     Serial.print("\n  sorted as:");
     for (int k = 0; k < K_NKIND; k++) if (byKind[k]) Serial.printf(" %s x%d,", KIND[k], byKind[k]);
