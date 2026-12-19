@@ -69,8 +69,7 @@ shows "takes no connections" or "it didn't answer" instead.
 ## Logging unknown devices
 
 With an SD card in, the app logs each **Unknown** device to `/whats-around/unknown.jsonl`
-on the card, so you can work out later what it is. The top of the screen says "Unknowns
-logged to SD" while it does. Without a card nothing is logged.
+on the card, so you can work out later what it is. Without a card nothing is logged.
 
 Each line is one JSON object. Fields a device doesn't send are left out.
 
