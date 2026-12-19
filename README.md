@@ -34,7 +34,7 @@ sorts each device by the first one it finds:
   count as Android or Google.
 - **Names.** Some devices broadcast a name, and it often says what they are: "[TV] Samsung"
   is a television, and "WH-1000XM4" is a pair of Sony headphones. Names are shown on screen
-  while a device is in range, but never saved, logged or sent.
+  while a device is in range, and saved only in the log of unknown devices (below).
 - **The maker alone**, for makers that make one kind of thing, such as Garmin, Bose and
   Logitech.
 
@@ -66,11 +66,60 @@ disconnects. Many devices don't accept connections, including most phones and Ap
 AirPlay devices, and some, such as Tiles, won't answer a stranger. The detail screen then
 shows "takes no connections" or "it didn't answer" instead.
 
+## Logging unknown devices
+
+With an SD card in, the app logs each **Unknown** device to `/whats-around/unknown.jsonl`
+on the card, so you can work out later what it is. The top of the screen says "Unknowns
+logged to SD" while it does. Without a card nothing is logged.
+
+Each line is one JSON object. Fields a device doesn't send are left out.
+
+| Field | What it is |
+|---|---|
+| `boot` | A random ID picked at each start, to group one session's lines |
+| `ms` | Milliseconds since the board started |
+| `rtc` | Date and time from the board's clock, if it has been set |
+| `addr`, `addr_type` | The real Bluetooth address, and `public` or `random` |
+| `fixed` | `true` for a public or random static address (a gadget), `false` for one that changes |
+| `connectable` | Whether it takes connections |
+| `rssi` | Signal strength in dBm |
+| `maker` | The maker's name, if the app knows the maker ID |
+| `adv`, `rsp` | The raw advert and scan response, in hex |
+| `name` | The advertised name |
+| `flags` | The flags byte, in hex |
+| `tx_power` | The advertised transmit power, in dBm |
+| `appearance` | The appearance value, in hex |
+| `mfr_id`, `mfr_data` | The manufacturer (company) ID and the bytes after it, in hex |
+| `uuids` | Service UUIDs (16, 32 and 128-bit), as listed or with service data |
+| `svc_data` | Service data, by UUID, in hex |
+
+The app scans passively, so devices never send a scan response and `rsp` is always empty.
+
+To keep the log from repeating itself, each address is logged the first time it sorts as
+Unknown in a session. It is logged again only if its advert changes, and then at most once
+every 5 minutes. A change in signal strength alone doesn't count. A device that sends
+several kinds of advert can be logged as Unknown before a later advert sorts it, so a few
+lines may be devices the app does sort. When the file reaches 4 MB it is renamed
+`unknown.old.jsonl`, replacing any older one, so the log never takes more than about 8 MB.
+
+On the Mac, with the card mounted:
+
+```bash
+jq -r '[.mfr_id // "-", (.uuids // [] | join(" "))] | @tsv' /Volumes/*/whats-around/unknown.jsonl | sort | uniq -c | sort -rn
+```
+
+counts the unknowns by maker ID and service UUIDs, the clues to teach the app next.
+
 ## Privacy
 
 Addresses are scrambled with a random number picked at each start. Real addresses (needed
-to ask a device for detail), names and answers are kept only in memory, for a minute after
-a device was last heard. Nothing is saved, logged or sent anywhere.
+to ask a device for detail), names and answers are kept in memory for a minute after a
+device was last heard. Nothing is sent anywhere.
+
+The one exception to keeping nothing is the log of unknown devices above: with an SD card
+in, it saves those devices' real addresses, names and adverts to the card. Take the card
+out if you don't want that. Phones and computers change their address every 15 minutes or
+so, but gadgets with fixed addresses can be recognised again from the log.
 
 ## Run it
 

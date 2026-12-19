@@ -17,15 +17,22 @@
 //   - Service IDs: heart rate, cycling and scale services are fitness kit, HID is a keyboard
 //     or mouse, Xiaomi, SwitchBot and BTHome are home sensors, Google Fast Pair is earbuds.
 //   - Names: some devices send a name, such as "[TV] Samsung" or "WH-1000XM4". A name helps
-//     sort the device and is shown on screen while the device is heard. Like everything else
-//     it is held in memory for a minute only: never saved, logged or sent.
+//     sort the device and is shown on screen while the device is heard, and held in memory
+//     for a minute. It is saved only in the log of unknown devices below.
 //   - The maker ID alone, for makers that make one kind of thing (Garmin, Bose, Logitech).
 // Apple adverts with no message we can read are "Apple, other". Anything else is "Unknown",
 // with its maker if the advert has one.
 //
 // Phones and computers change their Bluetooth address every 15 minutes or so, so devices are
 // counted over the last minute: one device can briefly count twice when it changes.
-// Addresses are scrambled with a random number picked at each start, and nothing is stored.
+// Addresses are scrambled with a random number picked at each start.
+//
+// Unknown devices are logged to the SD card, if one is in, so they can be worked out later:
+// /whats-around/unknown.jsonl, one JSON object per line, with the real address, name and the
+// advert's raw bytes and fields. Each address is logged the first time it is Unknown in a
+// session, then again only if its advert changes, at most once every 5 minutes. At 4 MB the
+// file becomes unknown.old.jsonl, replacing the last one, so the log stays under about 8 MB.
+// Nothing else is saved.
 //
 // Tap a kind to list its devices, nearest first; tap a device for its detail: name, maker,
 // signal and rough distance, closer or farther, how long it has been around, whether its
@@ -39,6 +46,8 @@
 // sending each Apple message type; "shot" saves the screen; "tap X Y" touches it.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
+#include <SD.h>
+#include <SPI.h>
 #include "esp_random.h"
 #include <ctype.h>
 
@@ -294,7 +303,10 @@ static uint8_t makerOf(const Parsed &a) {
 }
 
 // ---- listening ---------------------------------------------------------------------------
-struct Advert { uint32_t key, apple; int8_t rssi; uint8_t kind, maker, fixed; uint16_t company, uuid; char name[24]; uint8_t addr[6], addrType, conn; };
+struct Advert {
+  uint32_t key, apple; int8_t rssi; uint8_t kind, maker, fixed; uint16_t company, uuid; char name[24]; uint8_t addr[6], addrType, conn;
+  uint8_t raw[62], rawLen, advLen;                   // advert then scan response, as sent: for the unknown log
+};
 static QueueHandle_t adverts;
 static uint32_t salt;
 static volatile uint32_t heard, dropped;
@@ -335,6 +347,9 @@ class Scanned : public NimBLEScanCallbacks {
     memcpy(x.addr, ad.getVal(), 6);                   // the real address: in memory only, to ask
     x.addrType = ad.getType();
     x.conn = dev->isConnectable();
+    x.rawLen = min(p.size(), sizeof x.raw);
+    memcpy(x.raw, p.data(), x.rawLen);
+    x.advLen = min((int)dev->getAdvLength(), (int)x.rawLen);
     if (xQueueSend(adverts, &x, 0) != pdTRUE) dropped = dropped + 1;
   }
   void onScanEnd(const NimBLEScanResults &, int) override {
@@ -350,14 +365,14 @@ struct Device {
   int8_t rssi, rssiMark, rssiWas;                    // now, 5 s ago and 10 s ago: closer or farther
   uint8_t kind, maker, fixed;
   uint16_t company, uuid;
-  char name[24];                                     // shown while heard, never stored
+  char name[24];                                     // shown while heard; stored only in the unknown log
   uint8_t addr[6], addrType, conn;
 };
 enum { MAXDEV = 1500 };
 static Device *dev;                                  // in PSRAM
 static int nDev;
 
-static void add(const Advert &x, uint32_t now) {
+static Device *add(const Advert &x, uint32_t now) {
   Device *d = nullptr;
   for (int i = 0; i < nDev; i++)
     if (dev[i].key == x.key) { d = &dev[i]; break; }
@@ -394,6 +409,7 @@ static void add(const Advert &x, uint32_t now) {
   d->n++;
   d->rssi = (3 * d->rssi + x.rssi) / 4;
   if (now - d->tMark >= 5000) { d->rssiWas = d->rssiMark; d->rssiMark = d->rssi; d->tMark = now; }
+  return d;
 }
 
 static void forgetOld(uint32_t now) {
@@ -401,6 +417,177 @@ static void forgetOld(uint32_t now) {
   for (int i = 0; i < nDev; i++)
     if (now - dev[i].last < WINDOW_MS) dev[j++] = dev[i];
   nDev = j;
+}
+
+// ---- the unknown log ----------------------------------------------------------------------
+// Unknown devices, one JSON object per line, on the SD card if one is in. See the top of the
+// file for what is kept and when.
+static const char *LOG_DIR = "/whats-around", *LOG_FILE = "/whats-around/unknown.jsonl",
+                  *LOG_OLD = "/whats-around/unknown.old.jsonl";
+static const uint32_t LOG_MAX = 4u << 20;          // 4 MB, then a new file
+static const uint32_t LOG_AGAIN_MS = 5 * 60000;    // a changed advert: at most this often per address
+static File logFile;
+static bool logOn;
+static uint32_t bootId, logLines;
+
+// What has been logged this session, by address: an open-addressing table, cleared when 3/4
+// full (after thousands of addresses), so a long session can't run out of room.
+struct Logged { uint32_t addr, adv, at; };
+enum { NLOGGED = 8192 };
+static Logged *logged;                             // in PSRAM
+static int nLogged;
+
+static void startLog() {
+  logged = (Logged *)ps_calloc(NLOGGED, sizeof(Logged));
+  bootId = esp_random();
+  // As M5Unified's own SD example mounts the card: SPI, with the board's pins.
+  int cs = M5.getPin(m5::pin_name_t::sd_spi_cs);
+  if (cs < 0 || !logged) return;
+  SPI.begin(M5.getPin(m5::pin_name_t::sd_spi_sclk), M5.getPin(m5::pin_name_t::sd_spi_miso),
+            M5.getPin(m5::pin_name_t::sd_spi_mosi), cs);
+  if (!SD.begin(cs, SPI, 25000000)) { Serial.println("unknown log: no SD card"); return; }
+  if (!SD.exists(LOG_DIR)) SD.mkdir(LOG_DIR);
+  logFile = SD.open(LOG_FILE, FILE_APPEND);
+  logOn = (bool)logFile;
+  Serial.printf("unknown log: %s %s\n", LOG_FILE, logOn ? "open" : "won't open");
+}
+
+// Whether to log this advert: the first for its address, or a changed one 5 minutes on.
+static bool logDue(const Advert &x, uint32_t now) {
+  uint32_t a = fnv(fnv(2166136261u, x.addr, 6), &x.addrType, 1) | 1;   // 0: an empty slot
+  uint32_t h = fnv(2166136261u, x.raw, x.rawLen);
+  int i = a & (NLOGGED - 1);
+  while (logged[i].addr && logged[i].addr != a) i = (i + 1) & (NLOGGED - 1);
+  Logged &e = logged[i];
+  if (e.addr) {
+    if (e.adv == h || now - e.at < LOG_AGAIN_MS) return false;
+  } else {
+    if (nLogged >= NLOGGED * 3 / 4) {              // full: start afresh
+      memset(logged, 0, NLOGGED * sizeof(Logged));
+      nLogged = 0;
+      return logDue(x, now);
+    }
+    nLogged++;
+    e.addr = a;
+  }
+  e.adv = h;
+  e.at = now;
+  return true;
+}
+
+// A small JSON line builder: stops adding when full rather than overflowing.
+struct Line {
+  char s[1400];
+  int n = 0;
+  void add(const char *fmt, ...) {
+    if (n >= (int)sizeof s - 1) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int k = vsnprintf(s + n, sizeof s - n, fmt, ap);
+    va_end(ap);
+    n = min(n + max(k, 0), (int)sizeof s - 1);
+  }
+  void hex(const uint8_t *p, int len) {
+    add("\"");
+    for (int i = 0; i < len; i++) add("%02X", p[i]);
+    add("\"");
+  }
+  void text(const uint8_t *p, int len) {           // a JSON string: escape quotes and control bytes
+    add("\"");
+    for (int i = 0; i < len; i++) {
+      uint8_t c = p[i];
+      if (c == '"' || c == '\\') add("\\%c", c);
+      else if (c >= 32 && c < 127) add("%c", c);
+      else add("\\u%04X", c);
+    }
+    add("\"");
+  }
+  void uuid(const uint8_t *p, int len) {           // sent little-endian: print as written
+    add("\"");
+    for (int i = len - 1; i >= 0; i--) {
+      add("%02X", p[i]);
+      if (len == 16 && (i == 12 || i == 10 || i == 8 || i == 6)) add("-");
+    }
+    add("\"");
+  }
+};
+
+static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
+  if (!logOn || !logDue(x, now)) return;
+  static Line L;
+  L.n = 0;
+  L.add("{\"boot\":\"%08X\",\"ms\":%u", (unsigned)bootId, (unsigned)now);
+  if (M5.Rtc.isEnabled()) {
+    m5::rtc_datetime_t t = M5.Rtc.getDateTime();
+    if (t.date.year >= 2024)
+      L.add(",\"rtc\":\"%04d-%02d-%02d %02d:%02d:%02d\"", t.date.year, t.date.month, t.date.date,
+            t.time.hours, t.time.minutes, t.time.seconds);
+  }
+  L.add(",\"addr\":\"%02X:%02X:%02X:%02X:%02X:%02X\"", x.addr[5], x.addr[4], x.addr[3], x.addr[2], x.addr[1], x.addr[0]);
+  static const char *TYPES[] = {"public", "random", "public-id", "random-id"};
+  L.add(",\"addr_type\":\"%s\",\"fixed\":%s,\"connectable\":%s,\"rssi\":%d", x.addrType < 4 ? TYPES[x.addrType] : "other",
+        x.fixed ? "true" : "false", x.conn ? "true" : "false", x.rssi);
+  if (d.maker != NO_MAKER) L.add(",\"maker\":\"%s\"", MAKERS[d.maker].name);
+  L.add(",\"adv\":");
+  L.hex(x.raw, x.advLen);
+  L.add(",\"rsp\":");
+  L.hex(x.raw + x.advLen, x.rawLen - x.advLen);
+  // Each field, from the advert then the scan response: the first of each kind, but all the
+  // service IDs and service data.
+  bool name = false, flags = false, tx = false, ap = false, mfr = false;
+  static Line u, sd;                               // service IDs and service data, added at the end
+  u.n = sd.n = 0;
+  u.s[0] = sd.s[0] = 0;
+  for (int part = 0; part < 2; part++) {
+    const uint8_t *p = x.raw + (part ? x.advLen : 0);
+    int len = part ? x.rawLen - x.advLen : x.advLen;
+    for (int i = 0; i + 1 < len;) {
+      int n = p[i];
+      if (n == 0 || i + 1 + n > len) break;
+      uint8_t type = p[i + 1];
+      const uint8_t *v = p + i + 2;
+      int vn = n - 1;
+      if ((type == 0x08 || type == 0x09) && !name) { name = true; L.add(",\"name\":"); L.text(v, vn); }
+      else if (type == 0x01 && vn >= 1 && !flags) { flags = true; L.add(",\"flags\":\"%02X\"", v[0]); }
+      else if (type == 0x0A && vn >= 1 && !tx) { tx = true; L.add(",\"tx_power\":%d", (int8_t)v[0]); }
+      else if (type == 0x19 && vn >= 2 && !ap) { ap = true; L.add(",\"appearance\":\"%04X\"", v[0] | v[1] << 8); }
+      else if (type == 0xFF && vn >= 2 && !mfr) {
+        mfr = true;
+        L.add(",\"mfr_id\":\"%04X\",\"mfr_data\":", v[0] | v[1] << 8);
+        L.hex(v + 2, vn - 2);
+      } else if (type >= 0x02 && type <= 0x07) {   // 16, 32 and 128-bit service IDs, some or all
+        int w = type <= 0x03 ? 2 : type <= 0x05 ? 4 : 16;
+        for (int k = 0; k + w <= vn; k += w) { if (u.n) u.add(","); u.uuid(v + k, w); }
+      } else if (type == 0x16 || type == 0x20 || type == 0x21) {   // service data, 16, 32 or 128-bit
+        int w = type == 0x16 ? 2 : type == 0x20 ? 4 : 16;
+        if (vn >= w) {
+          if (sd.n) sd.add(",");
+          sd.uuid(v, w);
+          sd.add(":");
+          sd.hex(v + w, vn - w);
+        }
+      }
+      i += 1 + n;
+    }
+  }
+  if (u.n) L.add(",\"uuids\":[%s]", u.s);
+  if (sd.n) L.add(",\"svc_data\":{%s}", sd.s);
+  L.add("}\n");
+  M5.Display.waitDMA();                            // the card shares the screen's SPI bus
+  if (logFile.write((const uint8_t *)L.s, L.n) != (size_t)L.n) {
+    logFile.close();
+    logOn = false;                                 // card out or full: stop
+    Serial.println("unknown log: write failed, stopped");
+    return;
+  }
+  logLines++;
+  if (logFile.size() >= LOG_MAX) {
+    logFile.close();
+    SD.remove(LOG_OLD);
+    SD.rename(LOG_FILE, LOG_OLD);
+    logFile = SD.open(LOG_FILE, FILE_APPEND);
+    logOn = (bool)logFile;
+  }
 }
 
 static bool closeOnly;
@@ -791,6 +978,7 @@ static void printCounts() {
   for (int i = 0; i < nDev; i++) byKind[dev[i].kind]++;
   Serial.printf("--- %d devices in the last minute, %u adverts heard, %u dropped\n", nDev,
                 (unsigned)heard, (unsigned)dropped);
+  if (logOn) Serial.printf("  unknown log: %u lines this session\n", (unsigned)logLines);
   for (int k = 0; k < K_NKIND; k++)
     if (byKind[k]) Serial.printf("  %-22s %d\n", KIND[k], byKind[k]);
 }
@@ -880,7 +1068,7 @@ static void showSummary() {
   page = 0;
   showDev = 0;
   if (asked.state != ASK_BUSY) asked = {};
-  drawTop("What's around me", "Listening only. Nothing is kept.");
+  drawTop("What's around me", logOn ? "Listening only. Unknowns logged to SD." : "Listening only. Nothing is kept.");
   drawButtons();
 }
 
@@ -897,6 +1085,7 @@ void setup() {
   dev = (Device *)ps_malloc(MAXDEV * sizeof(Device));
   salt = esp_random() | 1;                         // new each start: nothing to link up later
   adverts = xQueueCreate(256, sizeof(Advert));
+  startLog();
   NimBLEDevice::init("");
   NimBLEScan *scan = NimBLEDevice::getScan();
   scan->setScanCallbacks(&scanned, true);           // every advert, not just the first
@@ -909,9 +1098,13 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
-  static uint32_t lastDraw, lastLog;
-  Advert x;
-  while (xQueueReceive(adverts, &x, 0)) add(x, now);
+  static uint32_t lastDraw, lastLog, lastFlush;
+  static Advert x;
+  while (xQueueReceive(adverts, &x, 0)) {
+    Device *d = add(x, now);
+    if (d->kind == K_UNKNOWN) logUnknown(x, *d, now);
+  }
+  if (logOn && now - lastFlush >= 5000) { lastFlush = now; M5.Display.waitDMA(); logFile.flush(); }
   int cx, cy;
   if (clicked(cx, cy)) {
     if (cy >= BTN_Y && buttonAt(cx) == 2) { closeOnly = !closeOnly; page = 0; drawButtons(); }
