@@ -1068,7 +1068,7 @@ static void showSummary() {
   page = 0;
   showDev = 0;
   if (asked.state != ASK_BUSY) asked = {};
-  drawTop("What's around me", "Listening only. Nothing is kept.");
+  drawTop("What's around me", "Listening only.");
   drawButtons();
 }
 
