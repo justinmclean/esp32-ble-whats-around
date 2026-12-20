@@ -13,7 +13,7 @@ enum Kind : uint8_t {
 };
 static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Mac or iPad", "Android or Google", "Computers", "Tablets", "Watches",
                              "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness",
-                             "Home sensors, lights", "Keyboards, mice", "Beacons", "Vehicles",
+                             "Home appliances", "Keyboards, mice", "Beacons", "Vehicles",
                              "Games", "Apple, other", "Unknown"};
 static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x9CDF, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
                                     0xFD20, 0xFB2C, 0x87F0, 0x8C9F, 0x7BEF, 0xA145, 0x5D1C, 0x8410, 0x4208};
@@ -30,7 +30,7 @@ static const Maker MAKERS[] = {
   {0x05A7, "Sonos", K_MEDIA},        {0x08AA, "DJI", K_UNKNOWN}, {0x067C, "Tile", K_TRACKER},       {0xFFFE, "Sennheiser", K_EARBUDS},   // 0xFFFE: not a company ID, so only its service ID (FDCE) finds it
   {0xFFFD, "Chipolo", K_TRACKER},      // the same, by its service ID FE33
   {0xFFFC, "BYD", K_CAR},              // no company ID: by its service ID, "BYD AUTO" in ASCII
-  {0x03C3, "Casambi", K_HOME},     {0x0819, "Hunter Douglas", K_HOME}, {0x0A12, "Dyson", K_HOME},
+  {0x03C3, "Casambi", K_HOME},     {0x0819, "Hunter Douglas", K_HOME}, {0x0A12, "Dyson", K_UNKNOWN},
   {0x06A8, "Midea", K_HOME},       {0x06D0, "Etekcity", K_HOME},
   {0xFFFB, "Signify", K_HOME},     {0xFFFA, "Tuya", K_HOME},        // by service IDs FE0F, FD50
 };
@@ -56,6 +56,7 @@ struct Parsed {
   int sdataLen[4], nSdata = 0;
   char name[24] = "";
   bool byd = false;                      // BYD's 128-bit service ID: "BYD AUTO" in ASCII
+  bool dyson = false;                    // Dyson's 128-bit service ID, sent with and without its company ID
 };
 
 static void parse(const uint8_t *p, int len, Parsed &a) {
@@ -84,7 +85,12 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
     } else if ((type == 0x06 || type == 0x07) && dn >= 16) {
       static const uint8_t BYD[16] = {0x9E, 0xCA, 0xDC, 0x24, 0x0E, 0xE5, 0xA9, 0xE0,
                                       0x4F, 0x54, 0x55, 0x41, 0x20, 0x44, 0x59, 0x42};
-      for (int k = 0; k + 16 <= dn; k += 16) if (!memcmp(d + k, BYD, 16)) a.byd = true;
+      static const uint8_t DYSON[16] = {0xA4, 0xD0, 0x87, 0xA7, 0xB4, 0xD1, 0x79, 0x89,
+                                        0x2D, 0x45, 0x37, 0x1C, 0x10, 0x00, 0xD1, 0x2D};
+      for (int k = 0; k + 16 <= dn; k += 16) {
+        if (!memcmp(d + k, BYD, 16)) a.byd = true;
+        if (!memcmp(d + k, DYSON, 16)) a.dyson = true;
+      }
     } else if ((type == 0x08 || type == 0x09) && !a.name[0]) {
       // Headphones that also do classic Bluetooth often name their LE side "LE_" or "LE-"
       // and the product ("LE_ATH-M50xBT2"): show the product's own name.
@@ -202,6 +208,7 @@ static int classify(const Parsed &a) {
   if (hasUuid(a, 0xFEAF) || hasUuid(a, 0xFE0F) || hasUuid(a, 0xFD50) || hasUuid(a, 0xEC88)) return K_HOME;   // Nest, Signify (Hue), Tuya, Govee
   if (a.byd) return K_CAR;
   if (hasUuid(a, 0xFE2C) || hasUuid(a, 0xFDCE) || hasUuid(a, 0xFDDF)) return K_EARBUDS;   // Fast Pair, Sennheiser, Harman
+  if (hasUuid(a, 0xFEBE)) return K_EARBUDS;            // Bose, as its company ID
   if (hasUuid(a, 0xFE07)) return K_MEDIA;              // Sonos
   if (hasUuid(a, 0x1827) || hasUuid(a, 0x1828)) return K_HOME;   // Bluetooth mesh: lights, switches
   if (hasUuid(a, 0xFEF3) || hasUuid(a, 0xFCF1)) return K_ANDROID;   // Google services, mostly Android phones
@@ -238,7 +245,8 @@ static int classify(const Parsed &a) {
     if (nameHas(n, "BYD") || nameHas(n, "BlackVue") || nameHas(n, "70mai") || nameHas(n, "OBD")) return K_CAR;
     if (nameHas(n, "Tesla") || nameHas(n, "Car") || nameHas(n, "lime-") || nameHas(n, "Scooter") ||
         nameHas(n, "e-bike") || nameHas(n, "ebike")) return K_CAR;
-    if (nameHas(n, "Govee") || nameHas(n, "Nanoleaf") || nameHas(n, "Haiku Fan") || nameHas(n, "RoboVac")) return K_HOME;
+    if (nameHas(n, "Govee") || nameHas(n, "Nanoleaf") || nameHas(n, "Haiku Fan") || nameHas(n, "RoboVac") ||
+        nameHas(n, "Piston Animal")) return K_HOME;   // Piston Animal: a Dyson stick vacuum
     if (nameHas(n, "Bulb") || nameHas(n, "Light") || nameHas(n, "Plug") || nameHas(n, "Sensor") ||
         nameHas(n, "Thermo")) return K_HOME;
     if (nameHas(n, "Controller") || nameHas(n, "Switch") || nameHas(n, "DualSense") || nameHas(n, "Quest 3")) return K_GAMING;
@@ -254,6 +262,9 @@ static int classify(const Parsed &a) {
 }
 
 static uint8_t makerOf(const Parsed &a) {
+  // Bose's maker data doesn't start with its company ID (it reads as 0x0310 or 0x0110): go by
+  // its service ID FEBE.
+  if (hasUuid(a, 0xFEBE)) return makerIndex(0x009E);
   // Govee lights put their own bytes before 88 EC, so their company ID varies: go by the name.
   if (nameHas(a.name, "Govee")) return makerIndex(0xEC88);
   if (a.company >= 0) return makerIndex(a.company);
@@ -273,6 +284,8 @@ static uint8_t makerOf(const Parsed &a) {
   if (hasUuid(a, 0xFD50)) return makerIndex(0xFFFA);
   if (hasUuid(a, 0xEC88) || nameHas(a.name, "Govee")) return makerIndex(0xEC88);
   if (a.byd || nameHas(a.name, "BYD")) return makerIndex(0xFFFC);
+  if (a.dyson) return makerIndex(0x0A12);
+  if (hasUuid(a, 0xFE03) || hasUuid(a, 0xFE00)) return makerIndex(0x0171);   // Amazon
   if (hasUuid(a, 0xFD3D)) return makerIndex(0x0969);
   return NO_MAKER;
 }
