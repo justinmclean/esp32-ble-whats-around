@@ -109,6 +109,16 @@ jq -r '[.mfr_id // "-", (.uuids // [] | join(" "))] | @tsv' /Volumes/*/whats-aro
 
 counts the unknowns by maker ID and service UUIDs, the clues to teach the app next.
 
+To check new rules against a log, run the app's sorting (`firmware/src/sorting.h`) over it
+on the Mac:
+
+```bash
+mkdir -p build && c++ -O2 -std=c++17 -I firmware/src tools/replay.cpp -o build/replay
+build/replay unknown.jsonl
+```
+
+It prints how many adverts each kind would get, then the names still Unknown.
+
 ## Privacy
 
 Addresses are scrambled with a random number picked at each start. Real addresses (needed
