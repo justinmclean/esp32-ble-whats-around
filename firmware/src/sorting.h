@@ -9,14 +9,14 @@
 // ---- kinds and makers --------------------------------------------------------------------
 enum Kind : uint8_t {
   K_PHONE, K_APPLE_DEV, K_MAC_IPAD, K_ANDROID, K_COMPUTER, K_TABLET, K_WATCH, K_EARBUDS, K_TRACKER, K_MEDIA, K_FITNESS, K_HOME, K_INPUT,
-  K_BEACON, K_CAR, K_GAMING, K_APPLE_OTHER, K_UNKNOWN, K_NKIND
+  K_BEACON, K_CAR, K_GAMING, K_PAY, K_PRINTER, K_CAMERA, K_APPLE_OTHER, K_UNKNOWN, K_NKIND
 };
 static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Mac or iPad", "Android or Google", "Computers", "Tablets", "Watches",
                              "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness, health",
                              "Home appliances", "Keyboards, mice", "Beacons", "Vehicles",
-                             "Games", "Apple, other", "Unknown"};
+                             "Games", "Card readers, tills", "Printers", "Cameras", "Apple, other", "Unknown"};
 static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x9CDF, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
-                                    0xFD20, 0xFB2C, 0x87F0, 0x8C9F, 0x7BEF, 0xA145, 0x5D1C, 0x8410, 0x4208};
+                                    0xFD20, 0xFB2C, 0x87F0, 0x8C9F, 0x7BEF, 0xA145, 0x5D1C, 0x05B0, 0xDDB0, 0xFE19, 0x8410, 0x4208};
 
 struct Maker { uint16_t id; const char *name; Kind kind; };   // kind: K_UNKNOWN if it makes many
 static const Maker MAKERS[] = {
@@ -30,12 +30,26 @@ static const Maker MAKERS[] = {
   {0x05A7, "Sonos", K_MEDIA},        {0x08AA, "DJI", K_UNKNOWN}, {0x067C, "Tile", K_TRACKER},       {0xFFFE, "Sennheiser", K_EARBUDS},   // 0xFFFE: not a company ID, so only its service ID (FDCE) finds it
   {0xFFFD, "Chipolo", K_TRACKER},      // the same, by its service ID FE33
   {0xFFFC, "BYD", K_CAR},              // no company ID: by its service ID, "BYD AUTO" in ASCII
-  {0x03C3, "Casambi", K_HOME},     {0x0819, "Hunter Douglas", K_HOME}, {0x0A12, "Dyson", K_UNKNOWN},
+  {0x03C3, "Casambi", K_HOME},     {0x0819, "Hunter Douglas", K_HOME}, {0x0A12, "Dyson", K_HOME},
   {0x06A8, "Midea", K_HOME},       {0x06D0, "Etekcity", K_HOME},
   {0x02E1, "Victron Energy", K_HOME}, {0x06C1, "Alarm.com", K_HOME}, {0x1142, "Eight Sleep", K_HOME},   // solar and batteries; alarms; mattresses
   {0x07C9, "Skullcandy", K_EARBUDS},   {0x020E, "Omron", K_FITNESS},    // blood pressure and other health monitors
   {0xFC2C, "Verkada", K_HOME},         {0xFFF9, "JM Zengge", K_HOME},   // cameras and door locks; light controllers, by address
-  {0x022B, "Tesla", K_CAR},
+  {0x022B, "Tesla", K_CAR},            {0xFFF5, "Spotify", K_UNKNOWN},   // the app, by its service ID
+  {0xFFF4, "Digital car key", K_CAR},  {0xFFF3, "Airoha", K_EARBUDS},    // a standard, not a maker; an earbud chip
+  {0x02AB, "BBPOS", K_PAY},            {0x0AEB, "Square", K_PAY},        {0xFFF6, "Shanghai Sunmi", K_PAY},   // Sunmi: tills, by address
+  {0x0055, "Plantronics", K_EARBUDS},  {0x0BA3, "Sonova Consumer Hearing", K_EARBUDS},   // Sonova: Sennheiser's headphones
+  {0xFFF2, "Tozo", K_EARBUDS},         {0x0CAC, "Shenzhen Shokz", K_EARBUDS},
+  {0x065A, "Marshall Group", K_MEDIA}, {0x0B9E, "Audio Partnership", K_MEDIA},   // Cambridge Audio
+  {0xFFF1, "GE Appliances", K_HOME},   {0x0B27, "Lumi United Technology", K_HOME},   // Lumi: Aqara
+  {0xFFF0, "Hangzhou Ezviz", K_HOME},  {0x03C1, "Ember Technologies", K_HOME},   // cameras; heated mugs
+  {0x0553, "Nintendo", K_GAMING},      {0x02B2, "Oura Health", K_FITNESS},
+  {0x0933, "SRAM", K_FITNESS},         {0x0157, "Anhui Huami", K_WATCH},          // bike parts; Amazfit
+  // Names match on their first words, so these two keep HP Tuners (car tuning) and Hewlett
+  // Packard Enterprise (servers) from counting as HP's printers.
+  {0x0DA4, "HP Tuners", K_CAR},        {0x011B, "Hewlett Packard Enterprise", K_UNKNOWN},
+  {0x0065, "HP", K_PRINTER},           {0xFFEF, "Hewlett Packard", K_PRINTER},
+  {0x0040, "Seiko Epson", K_PRINTER},
   {0xFFF8, "Escea", K_HOME},           {0xFFF7, "Respironics", K_FITNESS},   // gas fireplaces; sleep apnoea machines: both by address
   {0xFFFB, "Signify", K_HOME},     {0xFFFA, "Tuya", K_HOME},        // by service IDs FE0F, FD50
 };
@@ -61,6 +75,9 @@ struct Parsed {
   int sdataLen[4], nSdata = 0;
   char name[24] = "";
   bool byd = false;                      // BYD's 128-bit service ID: "BYD AUTO" in ASCII
+  bool canonCamera = false;              // the 128-bit service IDs Canon's EOS cameras use
+  bool airoha = false;                   // Airoha's 128-bit service ID: it spells "AirohaBLE"
+  bool spotify = false;                  // the Spotify app's 128-bit service ID, from the device it runs on
   bool dyson = false;                    // Dyson's 128-bit service ID, sent with and without its company ID
 };
 
@@ -92,7 +109,15 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
                                       0x4F, 0x54, 0x55, 0x41, 0x20, 0x44, 0x59, 0x42};
       static const uint8_t DYSON[16] = {0xA4, 0xD0, 0x87, 0xA7, 0xB4, 0xD1, 0x79, 0x89,
                                         0x2D, 0x45, 0x37, 0x1C, 0x10, 0x00, 0xD1, 0x2D};
+      static const uint8_t CANON[12] = {0x21, 0xA8, 0xFF, 0x2F, 0x49, 0xD8, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00};   // the part they share
+      static const uint8_t AIROHA[16] = {0x45, 0x4C, 0x42, 0x61, 0x68, 0x6F, 0x72, 0x69,
+                                         0x41, 0x03, 0xAB, 0x2D, 0x4D, 0x49, 0x52, 0x50};
+      static const uint8_t SPOTIFY[16] = {0x24, 0xE6, 0x7F, 0xA8, 0x8A, 0xB7, 0x1C, 0x8E,
+                                          0x7D, 0x42, 0x3E, 0x7E, 0xCD, 0x50, 0x1D, 0x3E};
       for (int k = 0; k + 16 <= dn; k += 16) {
+        if (!memcmp(d + k, SPOTIFY, 16)) a.spotify = true;
+        if (!memcmp(d + k, AIROHA, 16)) a.airoha = true;
+        if (!memcmp(d + k, CANON, 12)) a.canonCamera = true;
         if (!memcmp(d + k, BYD, 16)) a.byd = true;
         if (!memcmp(d + k, DYSON, 16)) a.dyson = true;
       }
@@ -106,6 +131,7 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
     }
     i += 1 + n;
   }
+  if (a.spotify && !strcmp(a.name, "4")) a.name[0] = 0;   // what it calls every device: not a name
 }
 
 static bool hasUuid(const Parsed &a, uint16_t u) {
@@ -171,6 +197,9 @@ static bool isTesla(const Parsed &a) {
   return true;
 }
 
+// A car's digital key: FFF5 is the Car Connectivity Consortium's service ID. Some are named CCC3.
+static bool isCarKey(const Parsed &a) { return hasUuid(a, 0xFFF5) || !strcmp(a.name, "CCC3"); }
+
 // Kind of device, or -1 if the advert doesn't say. isPublic: it uses its maker-assigned address.
 static int classify(const Parsed &a, bool isPublic) {
   int n;
@@ -229,7 +258,11 @@ static int classify(const Parsed &a, bool isPublic) {
   if (hasUuid(a, 0x1812)) return K_INPUT;
   if (hasUuid(a, 0x181A) || hasUuid(a, 0xFE95) || hasUuid(a, 0xFD3D) || hasUuid(a, 0xFCD2)) return K_HOME;
   if (hasUuid(a, 0xFEAF) || hasUuid(a, 0xFE0F) || hasUuid(a, 0xFD50) || hasUuid(a, 0xEC88)) return K_HOME;   // Nest, Signify (Hue), Tuya, Govee
+  if (hasUuid(a, 0xA201)) return K_HOME;               // Tuya's Bluetooth kit
   if (a.byd) return K_CAR;
+  if (isCarKey(a)) return K_CAR;
+  if (a.airoha) return K_EARBUDS;
+  if (a.canonCamera) return K_CAMERA;                  // not by maker: Canon makes printers too
   if (hasUuid(a, 0xFE2C) || hasUuid(a, 0xFDCE) || hasUuid(a, 0xFDDF)) return K_EARBUDS;   // Fast Pair, Sennheiser, Harman
   if (hasUuid(a, 0xFEBE)) return K_EARBUDS;            // Bose, as its company ID
   if (hasUuid(a, 0xFE07)) return K_MEDIA;              // Sonos
@@ -241,13 +274,17 @@ static int classify(const Parsed &a, bool isPublic) {
   if (a.name[0]) {
     const char *n = a.name;
     if (nameHas(n, "Find My")) return K_TRACKER;
+    // Card readers named by serial number, as Stripe lists them: WPC, BBPOS WisePad 3; STRM2, Stripe M2.
+    if ((!strncmp(n, "WPC", 3) && isdigit((unsigned char)n[3])) || !strncmp(n, "STRM2", 5)) return K_PAY;
+    if (!strncmp(n, "GO 3S ", 6)) return K_CAMERA;     // Insta360 GO 3S, then part of its serial number
     // TVs and speakers first, so a JBL Flip or Bose SoundLink is a speaker, not headphones.
     if (nameHas(n, "[TV]") || nameHas(n, "TV") || nameHas(n, "Soundbar") || nameHas(n, "Speaker") ||
         nameHas(n, "Chromecast") || nameHas(n, "Roku") || nameHas(n, "BRAVIA") || nameHas(n, "Hisense") ||
         nameHas(n, "webOS") || nameHas(n, "Ambilight") || nameHas(n, "JBL Flip") || nameHas(n, "JBL Charge") ||
         nameHas(n, "JBL GO") || nameHas(n, "JBL Clip") || nameHas(n, "JBL Xtreme") || nameHas(n, "BOOM") ||
         nameHas(n, "SoundLink") || nameHas(n, "Echo ") || nameHas(n, "Beolit") ||
-        nameHas(n, "YamahaAV")) return K_MEDIA;   // BOOM: Ultimate Ears
+        nameHas(n, "YamahaAV") || nameHas(n, "NAD App") || nameHas(n, "TCL S55")) return K_MEDIA;
+    // BOOM: Ultimate Ears; NAD App: NAD amplifiers; TCL S55: a soundbar
     // Headphones and earbuds. WH-, WF-: Sony; ATH-: Audio-Technica; MOMENTUM: Sennheiser;
     // OpenRun: Shokz; Liberty: Anker Soundcore.
     if (nameHas(n, "Buds") || nameHas(n, "AirPods") || nameHas(n, "Beats") || nameHas(n, "WH-") ||
@@ -255,7 +292,7 @@ static int classify(const Parsed &a, bool isPublic) {
         nameHas(n, "Bose") || nameHas(n, "JBL") || nameHas(n, "MOMENTUM") || nameHas(n, "LinkBuds") ||
         nameHas(n, "Shokz") || nameHas(n, "OpenRun") || nameHas(n, "Skullcandy") || nameHas(n, "Beoplay") ||
         nameHas(n, "Nothing Ear") || nameHas(n, "Liberty") || nameHas(n, "Headset") ||
-        nameHas(n, "Earbud")) return K_EARBUDS;
+        nameHas(n, "Earbud") || nameHas(n, "TOZO") || nameHas(n, "ACCENTUM")) return K_EARBUDS;
     if (nameHas(n, "Watch") || nameHas(n, "Band") || nameHas(n, "Fitbit") || nameHas(n, "Pebble") ||
         nameHas(n, "Forerunner") || nameHas(n, "fenix")) return K_WATCH;
     if (nameHas(n, "iPhone") || nameHas(n, "Pixel") || nameHas(n, "Galaxy") || nameHas(n, "Phone")) return K_PHONE;
@@ -269,14 +306,18 @@ static int classify(const Parsed &a, bool isPublic) {
     // Vehicles. lime-: Lime share bikes and scooters; MIScooter: Xiaomi; NBScooter: Segway-Ninebot.
     // BlackVue, 70mai: dash cams; OBD: car diagnostic plugs.
     if (nameHas(n, "BYD") || nameHas(n, "BlackVue") || nameHas(n, "70mai") || nameHas(n, "OBD") ||
-        nameHas(n, "FMC130")) return K_CAR;            // FMC130: a Teltonika vehicle tracker
+        nameHas(n, "FMC130") || nameHas(n, "FMC920") || !strncmp(n, "CFMOTO", 6)) return K_CAR;
+    // FMC130, FMC920: Teltonika vehicle trackers; CFMOTO: motorbikes and quad bikes
     if (nameHas(n, "Tesla") || nameHas(n, "Car") || nameHas(n, "lime-") || nameHas(n, "Scooter") ||
         nameHas(n, "e-bike") || nameHas(n, "ebike")) return K_CAR;
     if (nameHas(n, "Govee") || nameHas(n, "Nanoleaf") || nameHas(n, "Haiku Fan") || nameHas(n, "RoboVac") ||
         nameHas(n, "Piston Animal") || nameHas(n, "bhyve") || nameHas(n, "TP35") ||
         nameHas(n, "VZUG") || nameHas(n, "POOL_DEVICE") || !strncmp(n, "Ring ", 5) || nameHas(n, "tcl_AC") ||
-        !strncmp(n, "MZZH_", 5) || nameHas(n, "Triones") || nameHas(n, "LED_BLE")) return K_HOME;
-    // Ring: Amazon's doorbells; tcl_AC, MZZH: TCL and Midea air conditioners; Triones, LED_BLE: LED lights.
+        !strncmp(n, "MZZH_", 5) || nameHas(n, "Triones") || nameHas(n, "LED_BLE") ||
+        !strncmp(n, "ELK-BLE", 7) || !strncmp(n, "MELK-", 5) || !strncmp(n, "LED-", 4) || !strncmp(n, "Furbo", 5) ||
+        !strcmp(n, "My Fan")) return K_HOME;
+    // Ring: Amazon's doorbells; tcl_AC, MZZH: TCL and Midea air conditioners; Triones, LED_BLE, ELK-BLE,
+    // MELK, LED-: LED lights; Furbo: a dog camera.
     // Piston Animal: a Dyson stick vacuum; bhyve: Orbit sprinkler timers; TP35x: ThermoPro thermometers
     if (nameHas(n, "Bulb") || nameHas(n, "Light") || nameHas(n, "Plug") || nameHas(n, "Sensor") ||
         nameHas(n, "Thermo")) return K_HOME;
@@ -290,6 +331,9 @@ static int classify(const Parsed &a, bool isPublic) {
     uint8_t m = makerIndex(a.company);
     if (m != NO_MAKER && MAKERS[m].kind != K_UNKNOWN) return MAKERS[m].kind;
   }
+  // Spotify is open: nearly always on a phone, if the address changes. TVs and speakers with
+  // Spotify built in have fixed ones.
+  if (a.spotify && !isPublic) return K_PHONE;
   return -1;
 }
 
@@ -300,6 +344,7 @@ static uint8_t makerByRule(const Parsed &a) {
   if (hasUuid(a, 0xFEBE)) return makerIndex(0x009E);
   // Govee lights put their own bytes before 88 EC, so their company ID varies: go by the name.
   if (nameHas(a.name, "Govee")) return makerIndex(0xEC88);
+  if (a.airoha) return makerIndex(0xFFF3);             // other bytes sit where its company ID should be
   if (a.company >= 0) return makerIndex(a.company);
   if (hasUuid(a, 0xFD5A)) return makerIndex(0x0075);
   if (hasUuid(a, 0xFEED) || hasUuid(a, 0xFEEC)) return makerIndex(0x067C);
@@ -320,6 +365,9 @@ static uint8_t makerByRule(const Parsed &a) {
   if (a.dyson) return makerIndex(0x0A12);
   if (hasUuid(a, 0xFE03) || hasUuid(a, 0xFE00)) return makerIndex(0x0171);   // Amazon
   if (hasUuid(a, 0xFD3D)) return makerIndex(0x0969);
+  if (hasUuid(a, 0xA201)) return makerIndex(0xFFFA);   // Tuya
+  if (isCarKey(a)) return makerIndex(0xFFF4);
+  if (a.spotify) return makerIndex(0xFFF5);
   return NO_MAKER;
 }
 

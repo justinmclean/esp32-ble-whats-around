@@ -60,6 +60,7 @@ static const int CLOSE_DBM = -70;                  // "close by": about the same
 // ---- listening ---------------------------------------------------------------------------
 struct Advert {
   uint32_t key, apple; int8_t rssi; uint8_t kind, maker, fixed; uint16_t company, uuid; char name[24]; uint8_t addr[6], addrType, conn;
+  uint8_t spotify;                                   // the Spotify app: says little about the device
   uint8_t raw[62], rawLen, advLen;                   // advert then scan response, as sent: for the unknown log
 };
 static QueueHandle_t adverts;
@@ -83,6 +84,7 @@ class Scanned : public NimBLEScanCallbacks {
     x.rssi = dev->getRSSI();
     x.kind = k < 0 ? K_UNKNOWN : k;
     x.maker = makerOf(a);
+    x.spotify = a.spotify;
     x.company = a.company < 0 ? 0xFFFF : a.company;
     x.uuid = a.nUuid ? a.uuids[0] : 0;
     if (a.company == 0x004C && a.mlen >= 1) x.uuid = 0xA000 | a.mdata[0];   // Apple: first message type
@@ -164,8 +166,9 @@ static Device *add(const Advert &x, uint32_t now) {
   }
   // A device sends several kinds of advert; keep the most telling.
   auto vague = [](int k) { return k == K_UNKNOWN ? 0 : k == K_APPLE_OTHER ? 1 : 2; };   // how telling
-  if (vague(x.kind) >= vague(d->kind)) d->kind = x.kind;
-  if (x.maker != NO_MAKER) d->maker = x.maker;
+  // The Spotify app's advert only fills gaps: anything else the device says is better.
+  if (vague(x.kind) >= vague(d->kind) && (!x.spotify || d->kind == K_UNKNOWN)) d->kind = x.kind;
+  if (x.maker != NO_MAKER && (!x.spotify || (d->maker == NO_MAKER && d->ouiMaker == NO_MAKER))) d->maker = x.maker;
   // The address register can name a maker the advert doesn't, and that can give the kind:
   // Logitech's mice and keyboards send a company ID that reads as IBM's.
   if (d->maker == NO_MAKER) d->maker = d->ouiMaker;
