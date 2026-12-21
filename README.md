@@ -36,12 +36,23 @@ sorts each device by the first one it finds:
   is a television, and "WH-1000XM4" is a pair of Sony headphones. Names are shown on screen
   while a device is in range, and saved only in the log of unknown devices (below).
 - **The maker alone**, for makers that make one kind of thing, such as Garmin, Bose and
-  Logitech.
+  Logitech. The maker can come from the advert's maker or service ID, or from the device's
+  address (below).
 
 Apple adverts with nothing readable go in **Apple, other**. Most of these send only
 message `0x16` or `0x1C`, which no public source documents. `0x16` sometimes arrives in
 the same advert as an AirPlay message, so Apple TVs and HomePods are among the devices
 that send it. Anything else is **Unknown**.
+
+Each device is shown with the best maker name the app can find, in this order: its own list
+of makers; the IEEE address register, for devices with a fixed public address; the
+Bluetooth SIG's full lists of maker IDs and service IDs; then the register again, for
+addresses registered to a radio chip maker such as Espressif, shown as "Espressif chip".
+The register comes before maker IDs because some devices send another company's ID:
+Logitech's mice and keyboards send one that reads as IBM's, and Bose's reads as SGL
+Italia's. Maker ID `0x0000` is a placeholder many devices send, so it is ignored. The
+SIG lists are built into the app; the register is about 1.3 MB, so it goes on the SD card
+(see [Run it](#run-it)).
 
 Devices are counted over the last minute. Phones and computers change their Bluetooth
 address every 15 minutes or so, so one device can briefly count twice when it changes.
@@ -81,8 +92,9 @@ Each line is one JSON object. Fields a device doesn't send are left out.
 | `addr`, `addr_type` | The real Bluetooth address, and `public` or `random` |
 | `fixed` | `true` for a public or random static address (a gadget), `false` for one that changes |
 | `connectable` | Whether it takes connections |
-| `rssi` | Signal strength in dBm |
+| `rssi` | Signal strength in dBm. A device that gets much closer is logged again, so its highest `rssi` shows how close it came |
 | `maker` | The maker's name, if the app knows the maker ID |
+| `oui`, `oui_chip` | The maker the address is registered to, and `true` if that is a radio chip maker |
 | `adv`, `rsp` | The raw advert and scan response, in hex |
 | `name` | The advertised name |
 | `flags` | The flags byte, in hex |
@@ -95,8 +107,8 @@ Each line is one JSON object. Fields a device doesn't send are left out.
 The app scans passively, so devices never send a scan response and `rsp` is always empty.
 
 To keep the log from repeating itself, each address is logged the first time it sorts as
-Unknown in a session. It is logged again only if its advert changes, and then at most once
-every 5 minutes. A change in signal strength alone doesn't count. A device that sends
+Unknown in a session. It is logged again if its advert changes, at most once every 5
+minutes, or if it is at least 10 dB stronger than any earlier line and -85 dBm or better. A device that sends
 several kinds of advert can be logged as Unknown before a later advert sorts it, so a few
 lines may be devices the app does sort. When the file reaches 4 MB it is renamed
 `unknown.old.jsonl`, replacing any older one, so the log never takes more than about 8 MB.
@@ -114,10 +126,11 @@ on the Mac:
 
 ```bash
 mkdir -p build && c++ -O2 -std=c++17 -I firmware/src tools/replay.cpp -o build/replay
-build/replay unknown.jsonl
+build/replay unknown.jsonl build/oui.bin
 ```
 
-It prints how many adverts each kind would get, then the names still Unknown.
+It prints how many adverts each kind and maker would get, then the names still Unknown.
+Leave out `build/oui.bin` to replay without the address register.
 
 ## Privacy
 
@@ -140,6 +153,19 @@ pio run -t upload
 
 If the upload can't connect, hold the reset button for about 3 seconds until the green
 light comes on, then upload again.
+
+For maker names from device addresses, put the IEEE address register on the SD card. From
+the repo:
+
+```bash
+python3 tools/make_names.py
+cp build/oui.bin /Volumes/<card>/whats-around/oui.bin
+```
+
+`make_names.py` downloads the Bluetooth SIG's assigned numbers and the IEEE register (as
+Wireshark publishes it), writes `firmware/src/bt_names.h` and `build/oui.bin`. Run it again
+to pick up new makers, then rebuild the app. Without `oui.bin` on the card, the app works
+as before, just without names from addresses.
 
 Over serial (115200):
 

@@ -12,7 +12,7 @@ enum Kind : uint8_t {
   K_BEACON, K_CAR, K_GAMING, K_APPLE_OTHER, K_UNKNOWN, K_NKIND
 };
 static const char *KIND[] = {"Phones", "iPhone, iPad or Mac", "Mac or iPad", "Android or Google", "Computers", "Tablets", "Watches",
-                             "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness",
+                             "Earbuds, headphones", "Trackers", "TVs and speakers", "Fitness, health",
                              "Home appliances", "Keyboards, mice", "Beacons", "Vehicles",
                              "Games", "Apple, other", "Unknown"};
 static const uint16_t KIND_RGB[] = {0x05FF, 0xC618, 0x9CDF, 0x3666, 0x07E0, 0x2E8B, 0xFFE0, 0xF81F, 0xF800,
@@ -32,6 +32,11 @@ static const Maker MAKERS[] = {
   {0xFFFC, "BYD", K_CAR},              // no company ID: by its service ID, "BYD AUTO" in ASCII
   {0x03C3, "Casambi", K_HOME},     {0x0819, "Hunter Douglas", K_HOME}, {0x0A12, "Dyson", K_UNKNOWN},
   {0x06A8, "Midea", K_HOME},       {0x06D0, "Etekcity", K_HOME},
+  {0x02E1, "Victron Energy", K_HOME}, {0x06C1, "Alarm.com", K_HOME}, {0x1142, "Eight Sleep", K_HOME},   // solar and batteries; alarms; mattresses
+  {0x07C9, "Skullcandy", K_EARBUDS},   {0x020E, "Omron", K_FITNESS},    // blood pressure and other health monitors
+  {0xFC2C, "Verkada", K_HOME},         {0xFFF9, "JM Zengge", K_HOME},   // cameras and door locks; light controllers, by address
+  {0x022B, "Tesla", K_CAR},
+  {0xFFF8, "Escea", K_HOME},           {0xFFF7, "Respironics", K_FITNESS},   // gas fireplaces; sleep apnoea machines: both by address
   {0xFFFB, "Signify", K_HOME},     {0xFFFA, "Tuya", K_HOME},        // by service IDs FE0F, FD50
 };
 static const int NMAKER = sizeof MAKERS / sizeof MAKERS[0];
@@ -156,10 +161,21 @@ static uint32_t appleTypes(const Parsed &a, const uint8_t **findMy = nullptr, in
   return seen;
 }
 
-// Kind of device, or -1 if the advert doesn't say.
-static int classify(const Parsed &a) {
+// Teslas send an iBeacon, all with the same ID, and are named S, 16 hex digits, then a letter.
+static bool isTesla(const Parsed &a) {
+  static const uint8_t ID[18] = {0x02, 0x15, 0x74, 0x27, 0x8B, 0xDA, 0xB6, 0x44, 0x45, 0x20,
+                                 0x8F, 0x0C, 0x72, 0x0E, 0xAF, 0x05, 0x99, 0x35};
+  if (a.company == 0x004C && a.mlen >= 18 && !memcmp(a.mdata, ID, 18)) return true;
+  if (strlen(a.name) != 18 || a.name[0] != 'S' || !strchr("CDPR", a.name[17])) return false;
+  for (int i = 1; i < 17; i++) if (!isxdigit((unsigned char)a.name[i])) return false;
+  return true;
+}
+
+// Kind of device, or -1 if the advert doesn't say. isPublic: it uses its maker-assigned address.
+static int classify(const Parsed &a, bool isPublic) {
   int n;
   const uint8_t *d;
+  if (isTesla(a)) return K_CAR;                        // before iBeacons
   // Trackers, as the tracker detector.
   const uint8_t *fm = nullptr;
   int fmLen = 0;
@@ -186,6 +202,9 @@ static int classify(const Parsed &a) {
     if (has(0x02)) return K_BEACON;                    // iBeacon
     if (has(0x05) || has(0x0C) || has(0x0D) || has(0x0E) || has(0x0F) || has(0x10)) return K_APPLE_DEV;
   }
+  // Samsung TVs, from the logs: not documented, but this message only ever came from public
+  // addresses, which phones don't use, and mostly repeats that address.
+  if (a.company == 0x0075 && isPublic && a.mlen >= 2 && a.mdata[0] == 0x42 && a.mdata[1] == 0x04) return K_MEDIA;
   // Microsoft Connected Devices Platform beacon: device type in the low 5 bits.
   if (a.company == 0x0006 && a.mlen >= 2 && a.mdata[0] == 0x01) {
     switch (a.mdata[1] & 0x1F) {
@@ -202,7 +221,11 @@ static int classify(const Parsed &a) {
   }
   // Services.
   if (hasUuid(a, 0x180D) || hasUuid(a, 0x1814) || hasUuid(a, 0x1816) || hasUuid(a, 0x1818) ||
-      hasUuid(a, 0x181D) || hasUuid(a, 0x1810) || hasUuid(a, 0x1808)) return K_FITNESS;
+      hasUuid(a, 0x181D) || hasUuid(a, 0x1810) || hasUuid(a, 0x1808) ||
+      hasUuid(a, 0x1826)) return K_FITNESS;           // 1826: gym machines
+  if (hasUuid(a, 0xFD62)) return K_WATCH;              // Fitbit
+  if (hasUuid(a, 0xFE4A)) return K_FITNESS;            // Omron health monitors
+  if (hasUuid(a, 0xFD3A) || hasUuid(a, 0xFD3B) || hasUuid(a, 0xFC2C)) return K_HOME;   // Verkada
   if (hasUuid(a, 0x1812)) return K_INPUT;
   if (hasUuid(a, 0x181A) || hasUuid(a, 0xFE95) || hasUuid(a, 0xFD3D) || hasUuid(a, 0xFCD2)) return K_HOME;
   if (hasUuid(a, 0xFEAF) || hasUuid(a, 0xFE0F) || hasUuid(a, 0xFD50) || hasUuid(a, 0xEC88)) return K_HOME;   // Nest, Signify (Hue), Tuya, Govee
@@ -240,16 +263,25 @@ static int classify(const Parsed &a) {
     if (nameHas(n, "MacBook") || nameHas(n, "iMac") || nameHas(n, "LAPTOP") || nameHas(n, "DESKTOP") ||
         nameHas(n, "ThinkPad")) return K_COMPUTER;
     if (nameHas(n, "Keyboard") || nameHas(n, "Mouse") || nameHas(n, "MX ")) return K_INPUT;
+    if (nameHas(n, "MGI_Navigator")) return K_CAR;     // an electric golf buggy
+    // Hire e-bikes, seen in Sydney: ARIO_ and HB_ (HelloRide), then a 12-digit serial.
+    if (!strncmp(n, "ARIO_", 5) || !strncmp(n, "HB_", 3)) return K_CAR;
     // Vehicles. lime-: Lime share bikes and scooters; MIScooter: Xiaomi; NBScooter: Segway-Ninebot.
     // BlackVue, 70mai: dash cams; OBD: car diagnostic plugs.
-    if (nameHas(n, "BYD") || nameHas(n, "BlackVue") || nameHas(n, "70mai") || nameHas(n, "OBD")) return K_CAR;
+    if (nameHas(n, "BYD") || nameHas(n, "BlackVue") || nameHas(n, "70mai") || nameHas(n, "OBD") ||
+        nameHas(n, "FMC130")) return K_CAR;            // FMC130: a Teltonika vehicle tracker
     if (nameHas(n, "Tesla") || nameHas(n, "Car") || nameHas(n, "lime-") || nameHas(n, "Scooter") ||
         nameHas(n, "e-bike") || nameHas(n, "ebike")) return K_CAR;
     if (nameHas(n, "Govee") || nameHas(n, "Nanoleaf") || nameHas(n, "Haiku Fan") || nameHas(n, "RoboVac") ||
-        nameHas(n, "Piston Animal")) return K_HOME;   // Piston Animal: a Dyson stick vacuum
+        nameHas(n, "Piston Animal") || nameHas(n, "bhyve") || nameHas(n, "TP35") ||
+        nameHas(n, "VZUG") || nameHas(n, "POOL_DEVICE") || !strncmp(n, "Ring ", 5) || nameHas(n, "tcl_AC") ||
+        !strncmp(n, "MZZH_", 5) || nameHas(n, "Triones") || nameHas(n, "LED_BLE")) return K_HOME;
+    // Ring: Amazon's doorbells; tcl_AC, MZZH: TCL and Midea air conditioners; Triones, LED_BLE: LED lights.
+    // Piston Animal: a Dyson stick vacuum; bhyve: Orbit sprinkler timers; TP35x: ThermoPro thermometers
     if (nameHas(n, "Bulb") || nameHas(n, "Light") || nameHas(n, "Plug") || nameHas(n, "Sensor") ||
         nameHas(n, "Thermo")) return K_HOME;
-    if (nameHas(n, "Controller") || nameHas(n, "Switch") || nameHas(n, "DualSense") || nameHas(n, "Quest 3")) return K_GAMING;
+    if (nameHas(n, "Controller") || nameHas(n, "Switch") || nameHas(n, "DualSense") || nameHas(n, "Quest 3") ||
+        nameHas(n, "Pokemon GO")) return K_GAMING;
   }
   // Apple's protocol but no message we can read: 0x16 alone (the direct Wi-Fi link that AirDrop
   // and AirPlay use, from any Apple device) or 0x1C. Neither is documented anywhere public.
@@ -261,7 +293,8 @@ static int classify(const Parsed &a) {
   return -1;
 }
 
-static uint8_t makerOf(const Parsed &a) {
+static uint8_t makerByRule(const Parsed &a) {
+  if (isTesla(a)) return makerIndex(0x022B);           // its iBeacon carries Apple's company ID
   // Bose's maker data doesn't start with its company ID (it reads as 0x0310 or 0x0110): go by
   // its service ID FEBE.
   if (hasUuid(a, 0xFEBE)) return makerIndex(0x009E);
@@ -288,4 +321,89 @@ static uint8_t makerOf(const Parsed &a) {
   if (hasUuid(a, 0xFE03) || hasUuid(a, 0xFE00)) return makerIndex(0x0171);   // Amazon
   if (hasUuid(a, 0xFD3D)) return makerIndex(0x0969);
   return NO_MAKER;
+}
+
+// ---- maker names beyond the app's own list ------------------------------------------------
+// The Bluetooth SIG's full lists of company and member service IDs (bt_names.h, made by
+// tools/make_names.py), and the IEEE address register on the SD card (oui.bin, made by the
+// same tool), for devices with a public address.
+#include <stdio.h>
+#include <strings.h>
+#include "bt_names.h"
+
+static const char *idName(const IdName *t, int n, uint16_t id) {
+  int lo = 0, hi = n - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    if (t[mid].id == id) return t[mid].name;
+    if (t[mid].id < id) lo = mid + 1; else hi = mid - 1;
+  }
+  return nullptr;
+}
+static const char *btCompany(uint16_t id) { return idName(BT_COMPANIES, sizeof BT_COMPANIES / sizeof BT_COMPANIES[0], id); }
+static const char *btService(uint16_t id) { return idName(BT_SERVICES, sizeof BT_SERVICES / sizeof BT_SERVICES[0], id); }
+
+// An address register entry: the maker's name, and whether it makes radio chips or modules
+// (Espressif, Telink...) rather than the product itself.
+enum { OUI_REC = 32, OUI_NAME = 28 };
+struct Oui { char name[OUI_NAME + 1]; uint8_t chip; };
+
+// Looks up an address's first three bytes (as printed) in oui.bin's n sorted records.
+// read(i, rec) reads record i. Returns false if the prefix isn't registered.
+template <class Read>
+static bool ouiFind(Read read, uint32_t n, const uint8_t pre[3], Oui &o) {
+  uint8_t r[OUI_REC];
+  int32_t lo = 0, hi = (int32_t)n - 1;
+  while (lo <= hi) {
+    int32_t mid = (lo + hi) / 2;
+    if (!read(mid, r)) return false;
+    int c = memcmp(r, pre, 3);
+    if (c == 0) {
+      memcpy(o.name, r + 4, OUI_NAME);
+      o.name[OUI_NAME] = 0;
+      o.chip = r[3];
+      return true;
+    }
+    if (c < 0) lo = mid + 1; else hi = mid - 1;
+  }
+  return false;
+}
+
+// A maker the app knows, by a name from one of the lists ("Samsung Electronics", "Garmin
+// International", "Logitech"): the name must start with the maker's. It can also give the kind.
+static uint8_t makerOfName(const char *name) {
+  if (!name || !name[0]) return NO_MAKER;
+  for (int i = 0; i < NMAKER; i++) {
+    size_t n = strlen(MAKERS[i].name);
+    if (!strncasecmp(name, MAKERS[i].name, n) && !isalnum((unsigned char)name[n])) return i;
+  }
+  return NO_MAKER;
+}
+
+// Company ID 0x0000 (Ericsson's) and 0xFFFF are the placeholders many devices send.
+static bool realCompany(int id) { return id > 0 && id < 0xFFFF; }
+
+// The device's maker: the rules above, else a maker the app knows named by the full lists.
+static uint8_t makerOf(const Parsed &a) {
+  uint8_t m = makerByRule(a);
+  if (m == NO_MAKER && realCompany(a.company)) m = makerOfName(btCompany(a.company));
+  for (int i = 0; i < a.nUuid && m == NO_MAKER; i++) m = makerOfName(btService(a.uuids[i]));
+  return m;
+}
+
+// A brand in the address register that the app knows (Logitech, Bose, Samsung...).
+static uint8_t makerOfBrand(const Oui &o) { return o.chip ? NO_MAKER : makerOfName(o.name); }
+
+// The best maker name for a device: the app's own list, the address register's brand, the
+// advert's company ID, its service ID, then the maker of its radio chip. Null if none.
+// Company IDs come last but one because some devices send another company's: Logitech's
+// read as IBM's, Bose's as SGL Italia's.
+static const char *makerLabel(uint8_t maker, uint16_t company, uint16_t uuid, const Oui &o, char *buf, int len) {
+  const char *s;
+  if (maker != NO_MAKER) return MAKERS[maker].name;
+  if (o.name[0] && !o.chip) return o.name;
+  if (realCompany(company) && (s = btCompany(company))) return s;
+  if (uuid && (s = btService(uuid))) return s;
+  if (o.name[0]) { snprintf(buf, len, "%s chip", o.name); return buf; }
+  return nullptr;
 }

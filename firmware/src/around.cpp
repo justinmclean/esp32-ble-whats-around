@@ -30,7 +30,8 @@
 // Unknown devices are logged to the SD card, if one is in, so they can be worked out later:
 // /whats-around/unknown.jsonl, one JSON object per line, with the real address, name and the
 // advert's raw bytes and fields. Each address is logged the first time it is Unknown in a
-// session, then again only if its advert changes, at most once every 5 minutes. At 4 MB the
+// session, then again if its advert changes, at most once every 5 minutes, or if its signal
+// is much stronger than in any earlier line. At 4 MB the
 // file becomes unknown.old.jsonl, replacing the last one, so the log stays under about 8 MB.
 // Nothing else is saved.
 //
@@ -76,7 +77,7 @@ class Scanned : public NimBLEScanCallbacks {
     const std::vector<uint8_t> &p = dev->getPayload();
     Parsed a;
     parse(p.data(), p.size(), a);
-    int k = classify(a);
+    int k = classify(a, dev->getAddress().getType() == BLE_ADDR_PUBLIC || dev->getAddress().getType() == BLE_ADDR_PUBLIC_ID);
     Advert x;
     x.key = fnv(2166136261u ^ salt, dev->getAddress().getVal(), 6);
     x.rssi = dev->getRSSI();
@@ -121,8 +122,21 @@ struct Device {
   uint16_t company, uuid;
   char name[24];                                     // shown while heard; stored only in the unknown log
   uint8_t addr[6], addrType, conn;
+  Oui oui;                                           // the address register's maker, public addresses only
+  uint8_t ouiMaker;                                  // that maker in the app's own list, or NO_MAKER
 };
 enum { MAXDEV = 1500 };
+
+static File ouiFile;                                 // oui.bin on the SD card, if there
+static uint32_t ouiN;
+
+static void lookUpOui(Device *d, const Advert &x) {
+  d->ouiMaker = NO_MAKER;
+  if (!ouiN || (x.addrType != BLE_ADDR_PUBLIC && x.addrType != BLE_ADDR_PUBLIC_ID)) return;
+  const uint8_t pre[3] = {x.addr[5], x.addr[4], x.addr[3]};
+  auto read = [](uint32_t i, uint8_t *r) { return ouiFile.seek(i * OUI_REC) && ouiFile.read(r, OUI_REC) == OUI_REC; };
+  if (ouiFind(read, ouiN, pre, d->oui)) d->ouiMaker = makerOfBrand(d->oui);
+}
 static Device *dev;                                  // in PSRAM
 static int nDev;
 
@@ -146,11 +160,16 @@ static Device *add(const Advert &x, uint32_t now) {
     d->company = 0xFFFF;
     d->rssiMark = d->rssiWas = x.rssi;
     d->tMark = now;
+    lookUpOui(d, x);
   }
   // A device sends several kinds of advert; keep the most telling.
   auto vague = [](int k) { return k == K_UNKNOWN ? 0 : k == K_APPLE_OTHER ? 1 : 2; };   // how telling
   if (vague(x.kind) >= vague(d->kind)) d->kind = x.kind;
   if (x.maker != NO_MAKER) d->maker = x.maker;
+  // The address register can name a maker the advert doesn't, and that can give the kind:
+  // Logitech's mice and keyboards send a company ID that reads as IBM's.
+  if (d->maker == NO_MAKER) d->maker = d->ouiMaker;
+  if (d->kind == K_UNKNOWN && d->maker != NO_MAKER && MAKERS[d->maker].kind != K_UNKNOWN) d->kind = MAKERS[d->maker].kind;
   if (x.company != 0xFFFF) d->company = x.company;
   if (x.uuid) d->uuid = x.uuid;
   d->apple |= x.apple;
@@ -177,16 +196,17 @@ static void forgetOld(uint32_t now) {
 // Unknown devices, one JSON object per line, on the SD card if one is in. See the top of the
 // file for what is kept and when.
 static const char *LOG_DIR = "/whats-around", *LOG_FILE = "/whats-around/unknown.jsonl",
-                  *LOG_OLD = "/whats-around/unknown.old.jsonl";
+                  *LOG_OLD = "/whats-around/unknown.old.jsonl", *OUI_FILE = "/whats-around/oui.bin";
 static const uint32_t LOG_MAX = 4u << 20;          // 4 MB, then a new file
 static const uint32_t LOG_AGAIN_MS = 5 * 60000;    // a changed advert: at most this often per address
 static File logFile;
+static const int LOG_NEARER_DB = 10, LOG_NEARER_MIN = -85;   // much stronger than last logged: log it again
 static bool logOn;
 static uint32_t bootId, logLines;
 
 // What has been logged this session, by address: an open-addressing table, cleared when 3/4
 // full (after thousands of addresses), so a long session can't run out of room.
-struct Logged { uint32_t addr, adv, at; };
+struct Logged { uint32_t addr, adv, at; int8_t best; };   // best: the strongest signal logged
 enum { NLOGGED = 8192 };
 static Logged *logged;                             // in PSRAM
 static int nLogged;
@@ -201,12 +221,16 @@ static void startLog() {
             M5.getPin(m5::pin_name_t::sd_spi_mosi), cs);
   if (!SD.begin(cs, SPI, 25000000)) { Serial.println("unknown log: no SD card"); return; }
   if (!SD.exists(LOG_DIR)) SD.mkdir(LOG_DIR);
+  ouiFile = SD.open(OUI_FILE, FILE_READ);
+  ouiN = ouiFile ? ouiFile.size() / OUI_REC : 0;
+  Serial.printf("address register: %s, %u makers\n", OUI_FILE, (unsigned)ouiN);
   logFile = SD.open(LOG_FILE, FILE_APPEND);
   logOn = (bool)logFile;
   Serial.printf("unknown log: %s %s\n", LOG_FILE, logOn ? "open" : "won't open");
 }
 
-// Whether to log this advert: the first for its address, or a changed one 5 minutes on.
+// Whether to log this advert: the first for its address, a changed one 5 minutes on, or one
+// much stronger than any logged so far, so the log shows how close each device came.
 static bool logDue(const Advert &x, uint32_t now) {
   uint32_t a = fnv(fnv(2166136261u, x.addr, 6), &x.addrType, 1) | 1;   // 0: an empty slot
   uint32_t h = fnv(2166136261u, x.raw, x.rawLen);
@@ -214,7 +238,9 @@ static bool logDue(const Advert &x, uint32_t now) {
   while (logged[i].addr && logged[i].addr != a) i = (i + 1) & (NLOGGED - 1);
   Logged &e = logged[i];
   if (e.addr) {
-    if (e.adv == h || now - e.at < LOG_AGAIN_MS) return false;
+    bool nearer = x.rssi >= LOG_NEARER_MIN && x.rssi >= e.best + LOG_NEARER_DB;
+    if (!nearer && (e.adv == h || now - e.at < LOG_AGAIN_MS)) return false;
+    e.best = max(e.best, x.rssi);
   } else {
     if (nLogged >= NLOGGED * 3 / 4) {              // full: start afresh
       memset(logged, 0, NLOGGED * sizeof(Logged));
@@ -223,6 +249,7 @@ static bool logDue(const Advert &x, uint32_t now) {
     }
     nLogged++;
     e.addr = a;
+    e.best = x.rssi;
   }
   e.adv = h;
   e.at = now;
@@ -282,6 +309,7 @@ static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
   L.add(",\"addr_type\":\"%s\",\"fixed\":%s,\"connectable\":%s,\"rssi\":%d", x.addrType < 4 ? TYPES[x.addrType] : "other",
         x.fixed ? "true" : "false", x.conn ? "true" : "false", x.rssi);
   if (d.maker != NO_MAKER) L.add(",\"maker\":\"%s\"", MAKERS[d.maker].name);
+  if (d.oui.name[0]) L.add(",\"oui\":\"%s\"%s", d.oui.name, d.oui.chip ? ",\"oui_chip\":true" : "");
   L.add(",\"adv\":");
   L.hex(x.raw, x.advLen);
   L.add(",\"rsp\":");
@@ -491,10 +519,15 @@ static const char *brandOf(const Device &d) {
   return nullptr;
 }
 
+static const char *makerText(const Device &d) {
+  static char buf[OUI_NAME + 8];
+  return makerLabel(d.maker, d.company, d.uuid, d.oui, buf, sizeof buf);
+}
+
 static const char *labelOf(const Device &d) {
   if (const char *b = brandOf(d)) return b;
   if (d.name[0]) return d.name;
-  if (d.maker != NO_MAKER) return MAKERS[d.maker].name;
+  if (const char *m = makerText(d)) return m;
   return d.kind == K_TRACKER ? "Other" : "No name or maker";
 }
 
@@ -503,11 +536,16 @@ static const char *labelOf(const Device &d) {
 static void drawKind(int kind) {
   static int all[MAXDEV];
   int near[ROWS], n = 0, total = 0, best = -127;
-  bool makers[NMAKER + 1] = {};
+  static char makers[ROWS * 8][OUI_NAME + 8];        // distinct maker names, up to this many
+  int nMakers = 0;
   for (int i = 0; i < nDev; i++) {
     const Device &d = dev[i];
     if (d.kind != kind || !counts(d)) continue;
-    makers[d.maker == NO_MAKER ? NMAKER : d.maker] = true;
+    const char *mk = makerText(d);
+    if (!mk) mk = "";
+    bool seen = false;
+    for (int j = 0; j < nMakers && !seen; j++) seen = !strcmp(makers[j], mk);
+    if (!seen && nMakers < ROWS * 8) snprintf(makers[nMakers++], sizeof makers[0], "%s", mk);
     best = max(best, (int)d.rssi);
     int k = total++;
     for (; k > 0 && dev[all[k - 1]].rssi < d.rssi; k--) all[k] = all[k - 1];
@@ -516,8 +554,6 @@ static void drawKind(int kind) {
   if (page * ROWS >= total) page = 0;                  // past the end (or fewer now): back to the start
   for (int k = page * ROWS; k < total && n < ROWS; k++) near[n++] = all[k];
   if (paging != (total > ROWS)) { paging = total > ROWS; drawButtons(); }
-  int nMakers = 0;
-  for (bool m : makers) nMakers += m;
   char s[48];
   canvas.fillSprite(TFT_BLACK);
   canvas.setTextDatum(middle_center);
@@ -678,7 +714,8 @@ static void drawDevice(uint32_t now) {
     }
   }
   line("Kind", KIND[d->kind], KIND_RGB[d->kind]);
-  line("Maker", d->maker != NO_MAKER ? MAKERS[d->maker].name : d->company != 0xFFFF ? "not in my list" : "no maker ID");
+  const char *mk = makerText(*d);
+  line("Maker", mk ? mk : d->company != 0xFFFF ? "not in my list" : "no maker ID");
   // Rough distance: about -59 dBm at 1 m, with walls and bodies in the way (path loss 2.5).
   float m = powf(10.0f, (-59 - d->rssi) / 25.0f);
   if (m < 1) snprintf(s, sizeof s, "%d dBm, under 1 m", d->rssi);
