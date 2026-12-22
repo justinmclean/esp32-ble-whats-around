@@ -46,17 +46,16 @@ int main(int argc, char **argv) {
     p.insert(p.end(), r.begin(), r.end());          // advert then scan response, as the app reads them
     Parsed a;
     parse(p.data(), p.size(), a);
+    std::string addr = field(line, "addr"), type = field(line, "addr_type");
+    bool isPublic = type == "public" || type == "public-id";
+    uint8_t pre[3] = {};
+    if (addr.size() == 17) for (int j = 0; j < 3; j++) pre[j] = std::stoi(addr.substr(j * 3, 2), nullptr, 16);
+    memcpy(a.addr, pre, 3);
     Found f = look(a);
     uint16_t m = makerOf(a, f);
     Oui o = {};
-    std::string addr = field(line, "addr"), type = field(line, "addr_type");
-    bool isPublic = type == "public" || type == "public-id";
     int k = classify(a, isPublic, f);
-    if (ouiN && isPublic && addr.size() == 17) {
-      uint8_t pre[3];
-      for (int j = 0; j < 3; j++) pre[j] = std::stoi(addr.substr(j * 3, 2), nullptr, 16);
-      ouiFind(read, ouiN, pre, o);
-    }
+    if (ouiN && isPublic && addr.size() == 17) ouiFind(read, ouiN, pre, o);
     // As the app's add(): the register's brand fills in a missing maker, and its kind.
     if (m == NO_MAKER) m = makerOfBrand(o);
     if (k < 0 && m != NO_MAKER && RULES[m].kind != K_UNKNOWN) k = RULES[m].kind;

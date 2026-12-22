@@ -5,6 +5,7 @@
 //
 //   data(company ID, how its data starts, maker, kind)
 //   service(ID, maker, kind)        a 16-bit ID, or a 128-bit one as text, where ? is any digit
+//   address(start, ID, maker, kind) a 16-bit service ID, from an address that starts this way
 //   name(pattern, kind, maker)      lower case; matches any case. * any run, ? any character,
 //                                   # any digit, ~ the edge of a word (no letter on one side);
 //                                   a leading + matches from the start of any word
@@ -15,12 +16,13 @@
 // has a company ID, as these devices put other bytes there.
 #pragma once
 
-enum Clue : uint8_t { DATA, SERVICE, SERVICE_LONG, NAME, MAKER, BRAND };
+enum Clue : uint8_t { DATA, SERVICE, SERVICE_LONG, ADDRESS, NAME, MAKER, BRAND };
 static const bool SURE = true;
 struct Rule { Clue clue; Kind kind; bool sure; uint16_t id; const char *text, *maker; };
 static constexpr Rule data(uint16_t id, const char *start, const char *m, Kind k) { return {DATA, k, true, id, start, m}; }
 static constexpr Rule service(uint16_t id, const char *m, Kind k, bool sure = false) { return {SERVICE, k, sure, id, "", m}; }
 static constexpr Rule service(const char *id, const char *m, Kind k, bool sure = false) { return {SERVICE_LONG, k, sure, 0, id, m}; }
+static constexpr Rule address(const char *start, uint16_t id, const char *m, Kind k) { return {ADDRESS, k, false, id, start, m}; }
 static constexpr Rule name(const char *p, Kind k, const char *m = "", bool sure = false) { return {NAME, k, sure, 0, p, m}; }
 static constexpr Rule maker(uint16_t id, const char *m, Kind k) { return {MAKER, k, false, id, "", m}; }
 static constexpr Rule maker(const char *m, Kind k) { return {BRAND, k, false, 0, "", m}; }
@@ -85,6 +87,12 @@ static constexpr Rule RULES[] = {
   service(0xFE03, "Amazon", K_UNKNOWN), service(0xFE00, "Amazon", K_UNKNOWN),
   // The app, not a maker: classify() makes it a phone if the address changes.
   service("3e1d50cd-7e3e-427d-8e1c-b78aa87fe624", "Spotify", K_UNKNOWN),
+  service(0xFDE3, "Abbott", K_FITNESS),                  // glucose sensors
+  // JBD's battery monitors, inside many brands of lithium battery. FF00 alone is anyone's, and
+  // so are these address starts, but together they are JBD's (github.com/patman15/aiobmsble).
+  address("a2c237", 0xFF00, "Lithium battery (JBD)", K_HOME), address("a4c137", 0xFF00, "Lithium battery (JBD)", K_HOME),
+  address("a5c237", 0xFF00, "Lithium battery (JBD)", K_HOME), address("a5c239", 0xFF00, "Lithium battery (JBD)", K_HOME),
+  address("a5c23a", 0xFF00, "Lithium battery (JBD)", K_HOME), address("aac237", 0xFF00, "Lithium battery (JBD)", K_HOME),
   // From Fieldwatch, catalogue 170.
   service("7fc4c6d5-8fab-452a-9871-8d707c939a6f", "Acuity lighting", K_HOME),
   service(0xFD44, "Find My item", K_TRACKER), service(0xFCE0, "Aranet", K_HOME),
@@ -207,6 +215,11 @@ static constexpr Rule RULES[] = {
   name("*controller*", K_GAMING), name("*switch*", K_GAMING), name("*dualsense*", K_GAMING),
   name("*quest 3*", K_GAMING), name("*pokemon go*", K_GAMING),
   name("ccc3", K_CAR, "Digital car key"),
+  name("tld2-*", K_CAR, "TopFlyTech"),                   // trackers that plug into a car's OBD port
+  name("yccu_*", K_CAR, "Yamaha CCU"), name("qhm-*", K_HOME, "QHM LED lights"),
+  name("xrs-###c*", K_RADIO, "GME"),                     // UHF CB radios
+  name("*~vto####*", K_ACCESS, "Dahua intercom"),
+  name("*air3deluxe*", K_EARBUDS, "SOUNDPEATS"), name("epic air*", K_EARBUDS, "JLab"),
   // From Fieldwatch, catalogue 170.
   name("wirelessone-*", K_CAR, "Air Lift"), name("+airtag", K_TRACKER, "Find My item"),
   name("fulife", K_HOME, "Alliance bt"), name("al hydra*", K_MEDIA, "Altec"),
@@ -469,6 +482,10 @@ static constexpr Rule RULES[] = {
   maker("Respironics", K_FITNESS),                  // sleep apnoea machines
   maker("Signify", K_HOME),                         // Philips Hue
   maker("Tuya", K_HOME),
+  maker(0x03BB, "Abbott", K_FITNESS),                    // glucose sensors
+  maker(0x0B19, "WBS Technology", K_OTHER),              // emergency and exit lights
+  maker(0x0578, "Wellington Drive", K_OTHER),            // shops' drinks fridges
+  maker("Ubiquiti", K_NETWORK), maker("Inner Range", K_ACCESS),
   // From Fieldwatch, catalogue 170.
   maker(0x0346, "Acuity lighting", K_HOME), maker(0x0A30, "Air-Weigh", K_CAR),
   maker(0x0334, "Airthings", K_HOME), maker(0x0702, "Aranet", K_HOME),

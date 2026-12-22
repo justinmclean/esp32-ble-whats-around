@@ -27,6 +27,8 @@ NAMES = {
     "Car Kit": "Vehicles", "My Car": "Vehicles", "Pebble Time 1A2B": "Watches",
     "WF-1000XM4": "Earbuds, headphones", "Galaxy S23": "Phones", "Xbox Controller": "Games",
     "Smart Plug": "Home appliances", "JBL Flip 5": "TVs and speakers", "HB_860012345678": "Vehicles",
+    "TLD2-D_1849": "Vehicles", "XRS-370C_4038": "Radios, mesh", "QHM-0CFC": "Home appliances",
+    "ASR-VTO6531F687": "Door access", "AIR3DELUXEHSW53D": "Earbuds, headphones",
 }
 # Differences from Fieldwatch that are right for this app, by product: the kinds to allow.
 FINE = {

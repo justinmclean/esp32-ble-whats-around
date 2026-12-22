@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdio.h>
 
 // ---- kinds and makers --------------------------------------------------------------------
 enum Kind : uint8_t {
@@ -38,6 +39,7 @@ struct Parsed {
   uint16_t sdataId[4];
   int sdataLen[4], nSdata = 0;
   char name[24] = "";
+  uint8_t addr[3] = {};                  // the address's first three bytes, as printed; not from the advert
   char uuids128[2][37];                  // 128-bit service IDs, as printed
   int nUuid128 = 0;
   bool spotify = false;                  // the Spotify app's service ID, from the device it runs on
@@ -149,6 +151,11 @@ static bool matches(const Rule &r, const Parsed &a) {
     case SERVICE_LONG:
       for (int i = 0; i < a.nUuid128; i++) if (globMatch(r.text, a.uuids128[i], a.uuids128[i])) return true;
       return false;
+    case ADDRESS: {
+      char s[7];
+      snprintf(s, sizeof s, "%02x%02x%02x", a.addr[0], a.addr[1], a.addr[2]);
+      return hasUuid(a, r.id) && !strcmp(r.text, s);
+    }
     case NAME: return a.name[0] && nameMatch(r.text, a.name);
     case MAKER: return a.company == r.id;
     case BRAND: return false;                          // only by the registers: makerOfName()
