@@ -89,6 +89,14 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
     }
     i += 1 + n;
   }
+  // Microsoft's Swift Pair, sent while pairing, carries the name when there's no room for it
+  // elsewhere: 03, how it pairs, 80, then for 01 the classic address and class, for 02 the class.
+  if (a.company == 0x0006 && !a.name[0] && a.mlen >= 3 && a.mdata[0] == 0x03 && a.mdata[2] == 0x80 && a.mdata[1] <= 2) {
+    static const int AT[] = {3, 12, 6};
+    int at = AT[a.mdata[1]], k = a.mlen - at;
+    if (k > 23) k = 23;
+    if (k > 0) { memcpy(a.name, a.mdata + at, k); a.name[k] = 0; }
+  }
   if (a.spotify && !strcmp(a.name, "4")) a.name[0] = 0;   // what it calls every device: not a name
 }
 
@@ -309,6 +317,8 @@ struct Oui { char name[OUI_NAME + 1]; uint8_t chip; };
 // read(i, rec) reads record i. Returns false if the prefix isn't registered.
 template <class Read>
 static bool ouiFind(Read read, uint32_t n, const uint8_t pre[3], Oui &o) {
+  // 00:00:00 is Xerox's, but in practice it's an address whose maker's part was never set.
+  if (!pre[0] && !pre[1] && !pre[2]) return false;
   uint8_t r[OUI_REC];
   int32_t lo = 0, hi = (int32_t)n - 1;
   while (lo <= hi) {

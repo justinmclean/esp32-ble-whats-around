@@ -48,6 +48,8 @@ static constexpr Rule RULES[] = {
   data(0x0915, "", "Honda", K_CAR), data(0x0826, "", "Hyundai", K_CAR), data(0x01AB, "", "Meta", K_UNKNOWN),
   data(0x058E, "", "Meta", K_UNKNOWN), data(0x0D53, "", "Meta", K_UNKNOWN),
   data(0x055A, "", "Sesame", K_HOME),
+  // Electric scooters: letters, not a real company ID (github.com/seb5594/hass-ninebot_e_scooters-integration).
+  data(0x434E, "", "Segway-Ninebot", K_CAR), data(0x424E, "", "Segway-Ninebot", K_CAR),
   // ---- end of data ----
 
   // ---- services ----
@@ -88,6 +90,25 @@ static constexpr Rule RULES[] = {
   // The app, not a maker: classify() makes it a phone if the address changes.
   service("3e1d50cd-7e3e-427d-8e1c-b78aa87fe624", "Spotify", K_UNKNOWN),
   service(0xFDE3, "Abbott", K_FITNESS),                  // glucose sensors
+  data(0x0305, "02", "TTLock", K_HOME),                // door locks sold under many brands; not really a maker ID
+  data(0x0305, "04", "TTLock", K_HOME), data(0x0305, "09", "TTLock", K_HOME),
+  service("cbbfe0e\?-f7f3-4206-84e0-84cbb3d09dfc", "Android TV", K_MEDIA),
+  service("11500001-6215-11ee-8c99-0242ac120002", "WHOOP", K_FITNESS),
+  service("ae4a2645-916e-4d6b-8884-500b6a2e244c", "Technogym", K_FITNESS),
+  service("4772911e-d07c-4617-8241-f4d10948d6ae", "Blueair", K_HOME),       // air purifiers, probably
+  service("d30a7847-e12b-09a8-b04b-8e0922a9abab", "La Marzocco", K_HOME),   // coffee machines
+  service("d10a7847-e12b-09a8-b04b-8e0922a9abab", "La Marzocco", K_HOME),   // the same, being set up
+  service("804daa8e-ffeb-4ab3-8e75-6edd7303208d", "Fujifilm", K_CAMERA),
+  service("48d60a60-f000-11e3-b42d-0002a5d5c51b", "Cel-Fi", K_NETWORK, SURE),   // mobile signal boosters
+  service("1581ee61-0815-4b7c-b117-bed8758fee7c", "Square", K_PAY),         // card readers
+  service(0xBE80, "Insta360", K_CAMERA, SURE),
+  service("5a310100-0000-0000-0000-000000000000", "Amazfit", K_WATCH, SURE),   // probably
+  service("abbaff00-e56a-484c-b832-8b17cf6cbfe8", "Fitbit", K_WATCH),
+  service("00001533-1412-efde-1523-785feabcd123", "iFIT", K_FITNESS),          // ProForm and similar gym machines
+  // HSP01, probably pool or spa gear: one digit off the ID AstralPool's Halo lights and chlorinators use.
+  service("45000001-98b7-4e29-a03f-160174643003", "Fabtronics", K_HOME),
+  service("9aa4730f-b25c-4cc3-b821-c931559fc196", "Apple", K_WATCH),   // an Apple Watch asking to be set up
+  service(0xACE3, "Thinkware", K_CAR),                   // dash cams: F70PRO, Q1000 and D2K64DM all send it
   // JBD's battery monitors, inside many brands of lithium battery. FF00 alone is anyone's, and
   // so are these address starts, but together they are JBD's (github.com/patman15/aiobmsble).
   address("a2c237", 0xFF00, "Lithium battery (JBD)", K_HOME), address("a4c137", 0xFF00, "Lithium battery (JBD)", K_HOME),
@@ -220,6 +241,31 @@ static constexpr Rule RULES[] = {
   name("xrs-###c*", K_RADIO, "GME"),                     // UHF CB radios
   name("*~vto####*", K_ACCESS, "Dahua intercom"),
   name("*air3deluxe*", K_EARBUDS, "SOUNDPEATS"), name("epic air*", K_EARBUDS, "JLab"),
+  name("jlab*", K_EARBUDS, "JLab", SURE), name("earfun*", K_EARBUDS, "EarFun"), name("cleer *", K_EARBUDS, "Cleer"),
+  name("soundpeats*", K_EARBUDS, "SOUNDPEATS"), name("earset", K_EARBUDS, "Bang & Olufsen"),
+  name("b&o*", K_MEDIA, "Bang & Olufsen"),
+  // FineVu: dash cams. GOFAR: a plug-in car monitor. Zoomo: e-bikes hired to delivery riders.
+  name("finevu*", K_CAR, "FineVu"), name("*~gofar~*", K_CAR, "GOFAR"), name("zoomo*", K_CAR, "Zoomo"),
+  name("spen *", K_INPUT, "Samsung S Pen"),
+  name("pioneer_z*", K_CAR, "Pioneer"),                  // dash cams
+  name("pocket link cth*", K_CAR, "Pocket Link"),        // coloured lights inside a car
+  name("tank m# *", K_WATCH, "KOSPET"), name("tank t# *", K_WATCH, "KOSPET"),
+  name("rv_alpha_*", K_CAR, "Autoxtreme"),               // dash cams
+  name("rouge g4*", K_FITNESS, "Rouge"),                 // red light therapy panels
+  name("rt12100*", K_HOME, "Pylontech"),                 // 12 V lithium batteries
+  name("ble ef1220*", K_EARBUDS, "Creative"),            // Zen Hybrid Gen 2 headphones
+  name("p t en *", K_BEACON, "ELA Innovation"),          // temperature sensors for transport
+  name("sr mini", K_FITNESS, "iGPSPORT", SURE),          // a bike's radar and tail light
+  name("node-bt-*", K_HOME, "Hunter"),                   // sprinkler controllers
+  name("rw403b*", K_PRINTER, "MUNBYN"),                  // label printers
+  name("admsw*", K_WATCH, "Bauhn"), name("axtro3*", K_WATCH, "AXTRO", SURE),
+  name("easyconn_le*", K_CAR, "CarbitLink"),             // motorbike and car dashboards
+  name("aerpro*", K_CAR, "Aerpro"),                      // car audio
+  name("smu\?\?\?\?\?\?\?\?######", K_OTHER, "Huawei"),     // probably a Site Monitoring Unit: power gear at phone towers
+  name("tymesh*", K_HOME, "Tuya"),                       // mesh lights
+  // Probably the Ario hire bikes' helmet lock. SURE: the bytes where its maker ID goes read as Giatec's.
+  name("ariotk*", K_CAR, "Ario", SURE),
+  name("bass bp1*", K_EARBUDS, "Baseus"), name("timotwo*", K_OTHER, "LumenRadio"),   // TimoTwo: wireless stage lighting
   // From Fieldwatch, catalogue 170.
   name("wirelessone-*", K_CAR, "Air Lift"), name("+airtag", K_TRACKER, "Find My item"),
   name("fulife", K_HOME, "Alliance bt"), name("al hydra*", K_MEDIA, "Altec"),
@@ -480,12 +526,21 @@ static constexpr Rule RULES[] = {
   maker(0x0040, "Seiko Epson", K_PRINTER),
   maker("Escea", K_HOME),                           // gas fireplaces
   maker("Respironics", K_FITNESS),                  // sleep apnoea machines
+  maker(0x03FB, "Nox Medical", K_FITNESS),          // sleep monitors
   maker("Signify", K_HOME),                         // Philips Hue
   maker("Tuya", K_HOME),
   maker(0x03BB, "Abbott", K_FITNESS),                    // glucose sensors
   maker(0x0B19, "WBS Technology", K_OTHER),              // emergency and exit lights
   maker(0x0578, "Wellington Drive", K_OTHER),            // shops' drinks fridges
   maker("Ubiquiti", K_NETWORK), maker("Inner Range", K_ACCESS),
+  maker("Cisco Meraki", K_NETWORK), maker("Nokia Solutions and Network", K_NETWORK),
+  maker("Zebra Technologies", K_PRINTER), maker("Bang & Olufsen", K_MEDIA),
+  maker(0x020F, "Comodule", K_CAR),                      // the electronics in hire e-bikes and scooters
+  maker("Texa", K_CAR), maker("Visteon", K_CAR),         // car diagnostics; dashboards
+  maker(0x034D, "Axon", K_OTHER),                        // tasers and police body cameras
+  maker(0x0D23, "Gree", K_HOME),                         // air conditioners
+  maker("Legrand", K_HOME), maker("Clipsal", K_HOME),    // light switches and power points
+  maker("SteelSeries", K_GAMING),
   // From Fieldwatch, catalogue 170.
   maker(0x0346, "Acuity lighting", K_HOME), maker(0x0A30, "Air-Weigh", K_CAR),
   maker(0x0334, "Airthings", K_HOME), maker(0x0702, "Aranet", K_HOME),

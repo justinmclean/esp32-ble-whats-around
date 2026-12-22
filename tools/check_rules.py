@@ -28,6 +28,17 @@ NAMES = {
     "WF-1000XM4": "Earbuds, headphones", "Galaxy S23": "Phones", "Xbox Controller": "Games",
     "Smart Plug": "Home appliances", "JBL Flip 5": "TVs and speakers", "HB_860012345678": "Vehicles",
     "TLD2-D_1849": "Vehicles", "XRS-370C_4038": "Radios, mesh", "QHM-0CFC": "Home appliances",
+    "EarFun Air Pro 4+": "Earbuds, headphones", "JLab GO Pop ANC": "Earbuds, headphones", "Zoomo": "Vehicles",
+    " GOFAR ": "Vehicles", "FineVu_GX1000CLD_371F6F": "Vehicles", "B&O": "TVs and speakers",
+    "Pioneer_Z410": "Vehicles", "Bass BP1 Pro": "Earbuds, headphones", "TimoTwo": "Other gear",
+    "TANK M1 PRO": "Watches", "Pocket Link CTH2-09": "Vehicles",
+    "RV_Alpha_57B82D": "Vehicles", "Rouge G4": "Fitness, health", "RT12100-B62021": "Home appliances",
+    "BLE EF1220 ": "Earbuds, headphones",
+    "P T EN 80CE35": "Beacons", "SR mini": "Fitness, health", "NODE-BT-212719": "Home appliances",
+    "RW403B-N5298": "Printers, scanners", "ADMSW0424S": "Watches", "AXTRO3_EB7F": "Watches",
+    "Easyconn_LE-460C": "Vehicles", "Aerpro-le": "Vehicles",
+    "tymesh1759482571": "Home appliances", "ArioTK": "Vehicles",
+    "SMU********000437": "Other gear",
     "ASR-VTO6531F687": "Door access", "AIR3DELUXEHSW53D": "Earbuds, headphones",
 }
 # Differences from Fieldwatch that are right for this app, by product: the kinds to allow.
@@ -35,6 +46,7 @@ FINE = {
     "Ring": {"Home appliances"}, "Furbo": {"Home appliances"},      # kept with doorbells and pet things
     "Sennheiser": {"TVs and speakers"},                              # its soundbars
     "Ray-Ban / Meta glasses": {"Games", "Glasses, AI recorders"},
+    "Axon": {"Other gear"},                                          # tasers, docks and body cameras
 }
 
 
