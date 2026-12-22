@@ -3,7 +3,8 @@
 // and maker, as a live count. It scans passively; it only sends when asking one device.
 //
 // Most Bluetooth devices advertise several times a second, and an advert says more than you
-// might think. In order of trust:
+// might think. The names, service IDs and makers it knows are one list, in rules.h; what
+// needs decoding is in sorting.h. In order of trust:
 //   - Trackers: Apple Find My, SmartTag, Tile, Google Find My Device and Chipolo shapes, as
 //     in the tracker detector, and DULT (service FCB2), Apple and Google's unwanted-tracker
 //     standard.
@@ -59,7 +60,7 @@ static const int CLOSE_DBM = -70;                  // "close by": about the same
 
 // ---- listening ---------------------------------------------------------------------------
 struct Advert {
-  uint32_t key, apple; int8_t rssi; uint8_t kind, maker, fixed; uint16_t company, uuid; char name[24]; uint8_t addr[6], addrType, conn;
+  uint32_t key, apple; int8_t rssi; uint8_t kind, fixed; uint16_t maker, company, uuid; char name[24]; uint8_t addr[6], addrType, conn;
   uint8_t spotify;                                   // the Spotify app: says little about the device
   uint8_t raw[62], rawLen, advLen;                   // advert then scan response, as sent: for the unknown log
 };
@@ -78,12 +79,13 @@ class Scanned : public NimBLEScanCallbacks {
     const std::vector<uint8_t> &p = dev->getPayload();
     Parsed a;
     parse(p.data(), p.size(), a);
-    int k = classify(a, dev->getAddress().getType() == BLE_ADDR_PUBLIC || dev->getAddress().getType() == BLE_ADDR_PUBLIC_ID);
+    Found f = look(a);
+    int k = classify(a, dev->getAddress().getType() == BLE_ADDR_PUBLIC || dev->getAddress().getType() == BLE_ADDR_PUBLIC_ID, f);
     Advert x;
     x.key = fnv(2166136261u ^ salt, dev->getAddress().getVal(), 6);
     x.rssi = dev->getRSSI();
     x.kind = k < 0 ? K_UNKNOWN : k;
-    x.maker = makerOf(a);
+    x.maker = makerOf(a, f);
     x.spotify = a.spotify;
     x.company = a.company < 0 ? 0xFFFF : a.company;
     x.uuid = a.nUuid ? a.uuids[0] : 0;
@@ -120,12 +122,12 @@ class Scanned : public NimBLEScanCallbacks {
 struct Device {
   uint32_t key, first, last, n, apple, tMark;
   int8_t rssi, rssiMark, rssiWas;                    // now, 5 s ago and 10 s ago: closer or farther
-  uint8_t kind, maker, fixed;
-  uint16_t company, uuid;
+  uint8_t kind, fixed;
+  uint16_t maker, company, uuid;                     // maker: the index of a rule, or NO_MAKER
   char name[24];                                     // shown while heard; stored only in the unknown log
   uint8_t addr[6], addrType, conn;
   Oui oui;                                           // the address register's maker, public addresses only
-  uint8_t ouiMaker;                                  // that maker in the app's own list, or NO_MAKER
+  uint16_t ouiMaker;                                 // that maker in the app's own list, or NO_MAKER
 };
 enum { MAXDEV = 1500 };
 
@@ -172,7 +174,7 @@ static Device *add(const Advert &x, uint32_t now) {
   // The address register can name a maker the advert doesn't, and that can give the kind:
   // Logitech's mice and keyboards send a company ID that reads as IBM's.
   if (d->maker == NO_MAKER) d->maker = d->ouiMaker;
-  if (d->kind == K_UNKNOWN && d->maker != NO_MAKER && MAKERS[d->maker].kind != K_UNKNOWN) d->kind = MAKERS[d->maker].kind;
+  if (d->kind == K_UNKNOWN && d->maker != NO_MAKER && RULES[d->maker].kind != K_UNKNOWN) d->kind = RULES[d->maker].kind;
   if (x.company != 0xFFFF) d->company = x.company;
   if (x.uuid) d->uuid = x.uuid;
   d->apple |= x.apple;
@@ -311,7 +313,7 @@ static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
   static const char *TYPES[] = {"public", "random", "public-id", "random-id"};
   L.add(",\"addr_type\":\"%s\",\"fixed\":%s,\"connectable\":%s,\"rssi\":%d", x.addrType < 4 ? TYPES[x.addrType] : "other",
         x.fixed ? "true" : "false", x.conn ? "true" : "false", x.rssi);
-  if (d.maker != NO_MAKER) L.add(",\"maker\":\"%s\"", MAKERS[d.maker].name);
+  if (d.maker != NO_MAKER) L.add(",\"maker\":\"%s\"", RULES[d.maker].maker);
   if (d.oui.name[0]) L.add(",\"oui\":\"%s\"%s", d.oui.name, d.oui.chip ? ",\"oui_chip\":true" : "");
   L.add(",\"adv\":");
   L.hex(x.raw, x.advLen);
@@ -389,10 +391,10 @@ static uint32_t showDev;                             // device shown in detail (
 static uint32_t rowKey[8];                           // the devices on the rows of a kind
 static int order[K_NKIND], nOrder;                     // rows on screen: kinds, or K_NKIND for "More kinds"
 static int page;                                     // which ROWS of a kind's devices are shown
-static bool paging;                                  // a kind with more than ROWS: "Next 8" shown
+static bool paging;                                  // a list with more than ROWS: "Next 8" shown
 
-// Three buttons on a kind's list with more than ROWS, else two: 0 Back, 1 Next 8, 2 Close by.
-static bool threeButtons() { return paging && showing >= 0 && !showDev; }
+// Three buttons on a list with more than ROWS, else two: 0 Back, 1 Next 8, 2 Close by.
+static bool threeButtons() { return paging && showing != -1 && !showDev; }
 static const int BACK_W = 62, NEXT_W = 70;            // of three: "Close by" gets the rest
 static int buttonAt(int x) {
   if (threeButtons()) return x < 9 + BACK_W ? 0 : x < 15 + BACK_W + NEXT_W ? 1 : 2;
@@ -466,6 +468,10 @@ static void drawSummary(uint32_t now, bool rest) {
     int skip = ROWS - 1;
     nOrder = max(0, nOrder - skip);
     memmove(order, order + skip, nOrder * sizeof order[0]);
+    if (paging != (nOrder > ROWS)) { paging = nOrder > ROWS; drawButtons(); }
+    if (page * ROWS >= nOrder) page = 0;           // past the end: back to the start
+    nOrder -= page * ROWS;
+    memmove(order, order + page * ROWS, nOrder * sizeof order[0]);
     if (nOrder > ROWS) nOrder = ROWS;
   } else if (nOrder > ROWS) {
     for (int k = ROWS - 1; k < nOrder; k++) byMore += byKind[order[k]];
@@ -783,7 +789,7 @@ static void printUnknown() {
   for (int i = 0; i < nDev; i++) {
     const Device &d = dev[i];
     if (d.kind != K_UNKNOWN) continue;
-    Serial.printf("  %04X %-12s %04X %4d\n", d.company, d.company == 0xFFFF ? "-" : makerName(d.maker),
+    Serial.printf("  %04X %-12s %04X %4d\n", d.company, d.company == 0xFFFF ? "-" : d.maker == NO_MAKER ? "no maker ID" : RULES[d.maker].maker,
                   d.uuid, d.rssi);
   }
 }
@@ -902,7 +908,7 @@ void loop() {
   int cx, cy;
   if (clicked(cx, cy)) {
     if (cy >= BTN_Y && buttonAt(cx) == 2) { closeOnly = !closeOnly; page = 0; drawButtons(); }
-    else if (cy >= BTN_Y && buttonAt(cx) == 1) page++;                 // Next 8: drawKind wraps at the end
+    else if (cy >= BTN_Y && buttonAt(cx) == 1) page++;                 // Next 8: drawKind and drawSummary wrap at the end
     else if (cy >= BTN_Y && showDev) { showDev = 0; if (asked.state != ASK_BUSY) asked = {}; drawTop("What's around me", "Nearest first. Tap one for detail."); drawButtons(); }
     else if (cy >= BTN_Y && showing != -1) showSummary();
     else if (showing >= 0 && !showDev && cy >= AREA_Y + LIST_Y && cy < BTN_Y) {

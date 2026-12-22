@@ -67,7 +67,8 @@ around, how often it advertises, whether its address is fixed (a gadget) or chan
 phone or computer), and for Apple devices, which messages it sends, such as Handoff or
 AirDrop.
 
-If the kinds don't all fit, the last row is **More kinds**, which lists the rest. **All**
+If the kinds don't all fit, the last row is **More kinds**, which lists the rest, eight at
+a time. **All**
 and **Close by** switch between every device heard and only those close by.
 
 Opening a device's detail is the only time the app sends anything. If the device accepts
@@ -121,8 +122,7 @@ jq -r '[.mfr_id // "-", (.uuids // [] | join(" "))] | @tsv' /Volumes/*/whats-aro
 
 counts the unknowns by maker ID and service UUIDs, the clues to teach the app next.
 
-To check new rules against a log, run the app's sorting (`firmware/src/sorting.h`) over it
-on the Mac:
+To check new rules against a log, run the app's sorting over it on the Mac:
 
 ```bash
 mkdir -p build && c++ -O2 -std=c++17 -I firmware/src tools/replay.cpp -o build/replay
@@ -167,6 +167,21 @@ Wireshark publishes it), writes `firmware/src/bt_names.h` and `build/oui.bin`. R
 to pick up new makers, then rebuild the app. Without `oui.bin` on the card, the app works
 as before, just without names from addresses.
 
+Everything the app recognises by name, service ID or maker is in one list,
+`firmware/src/rules.h`. To add a device, add a line to it. Many of its products come from
+[Fieldwatch](https://github.com/OffGridPete/Fieldwatch)'s catalogue. To add what is new there,
+without changing any rule already on the list, run this and rebuild the app:
+
+```bash
+python3 tools/add_fieldwatch.py --new
+```
+
+After changing the list, check that nothing comes out as the wrong kind:
+
+```bash
+python3 tools/check_rules.py
+```
+
 Over serial (115200):
 
 - `log` prints the counts every 5 seconds.
@@ -179,4 +194,4 @@ Over serial (115200):
 
 ## Licence
 
-MIT (`LICENSE`).
+MIT (`LICENSE`). The products from Fieldwatch are also MIT (`LICENSE-Fieldwatch`).

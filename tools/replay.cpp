@@ -46,11 +46,12 @@ int main(int argc, char **argv) {
     p.insert(p.end(), r.begin(), r.end());          // advert then scan response, as the app reads them
     Parsed a;
     parse(p.data(), p.size(), a);
-    uint8_t m = makerOf(a);
+    Found f = look(a);
+    uint16_t m = makerOf(a, f);
     Oui o = {};
     std::string addr = field(line, "addr"), type = field(line, "addr_type");
     bool isPublic = type == "public" || type == "public-id";
-    int k = classify(a, isPublic);
+    int k = classify(a, isPublic, f);
     if (ouiN && isPublic && addr.size() == 17) {
       uint8_t pre[3];
       for (int j = 0; j < 3; j++) pre[j] = std::stoi(addr.substr(j * 3, 2), nullptr, 16);
@@ -58,7 +59,7 @@ int main(int argc, char **argv) {
     }
     // As the app's add(): the register's brand fills in a missing maker, and its kind.
     if (m == NO_MAKER) m = makerOfBrand(o);
-    if (k < 0 && m != NO_MAKER && MAKERS[m].kind != K_UNKNOWN) k = MAKERS[m].kind;
+    if (k < 0 && m != NO_MAKER && RULES[m].kind != K_UNKNOWN) k = RULES[m].kind;
     char mb[OUI_NAME + 8];
     const char *mk = makerLabel(m, a.company < 0 ? 0xFFFF : a.company, a.nUuid ? a.uuids[0] : 0, o, mb, sizeof mb);
     byKind[std::string(k < 0 ? "Unknown" : KIND[k]) + (mk ? std::string(" (") + mk + ")" : "")]++;
