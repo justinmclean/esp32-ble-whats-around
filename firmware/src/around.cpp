@@ -79,7 +79,10 @@ class Scanned : public NimBLEScanCallbacks {
     const std::vector<uint8_t> &p = dev->getPayload();
     Parsed a;
     parse(p.data(), p.size(), a);
-    for (int i = 0; i < 3; i++) a.addr[i] = dev->getAddress().getVal()[5 - i];
+    uint8_t printed[6];
+    for (int i = 0; i < 6; i++) printed[i] = dev->getAddress().getVal()[5 - i];
+    memcpy(a.addr, printed, 3);
+    dropOwnAddress(a, printed);
     Found f = look(a);
     int k = classify(a, dev->getAddress().getType() == BLE_ADDR_PUBLIC || dev->getAddress().getType() == BLE_ADDR_PUBLIC_ID, f);
     Advert x;

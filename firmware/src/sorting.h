@@ -100,6 +100,22 @@ static void parse(const uint8_t *p, int len, Parsed &a) {
   if (a.spotify && !strcmp(a.name, "4")) a.name[0] = 0;   // what it calls every device: not a name
 }
 
+// Cheap firmware often skips the company ID and starts its maker data with the device's own
+// address, so the first two bytes read as a company that has nothing to do with it. When the
+// data starts with the whole address, either way round, drop the company. (Many real makers
+// send their address later in the data, after their own ID: those stay.) addr is the address
+// as printed.
+static void dropOwnAddress(Parsed &a, const uint8_t addr[6]) {
+  if (a.company < 0 || a.mlen < 4) return;
+  const uint8_t *d = a.mdata - 2;
+  bool fwd = true, back = true;
+  for (int j = 0; j < 6; j++) {
+    fwd = fwd && d[j] == addr[j];
+    back = back && d[j] == addr[5 - j];
+  }
+  if (fwd || back) { a.company = -1; a.mdata = d; a.mlen += 2; }
+}
+
 static bool hasUuid(const Parsed &a, uint16_t u) {
   for (int i = 0; i < a.nUuid; i++) if (a.uuids[i] == u) return true;
   return false;

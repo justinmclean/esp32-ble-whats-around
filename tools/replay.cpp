@@ -48,9 +48,10 @@ int main(int argc, char **argv) {
     parse(p.data(), p.size(), a);
     std::string addr = field(line, "addr"), type = field(line, "addr_type");
     bool isPublic = type == "public" || type == "public-id";
-    uint8_t pre[3] = {};
-    if (addr.size() == 17) for (int j = 0; j < 3; j++) pre[j] = std::stoi(addr.substr(j * 3, 2), nullptr, 16);
+    uint8_t pre[6] = {};
+    if (addr.size() == 17) for (int j = 0; j < 6; j++) pre[j] = std::stoi(addr.substr(j * 3, 2), nullptr, 16);
     memcpy(a.addr, pre, 3);
+    if (addr.size() == 17) dropOwnAddress(a, pre);
     Found f = look(a);
     uint16_t m = makerOf(a, f);
     Oui o = {};
