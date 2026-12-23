@@ -284,7 +284,7 @@ static int classify(const Parsed &a, bool isPublic, const Found &f) {
   if (a.company == 0x004C) return K_APPLE_OTHER;
   // Spotify is open: nearly always on a phone, if the address changes. TVs and speakers with
   // Spotify built in have fixed ones.
-  if (a.spotify && !isPublic) return K_PHONE;
+  if (a.spotify) return isPublic ? K_MEDIA : K_PHONE;
   return -1;
 }
 

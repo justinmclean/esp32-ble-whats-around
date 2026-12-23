@@ -40,6 +40,18 @@ static constexpr Rule RULES[] = {
   data(0x08AA, "1800", "Osmo", K_CAMERA), data(0x08AA, "1900", "Osmo", K_CAMERA),
   data(0x08AA, "2000", "Osmo", K_CAMERA), data(0x08AA, "2100", "Osmo", K_CAMERA),
   data(0x08AA, "2200", "Osmo", K_CAMERA), data(0x09B8, "0101", "PlayerData", K_FITNESS),
+  // Oppo and OnePlus send the same format, from addresses that change: their phones.
+  data(0x079A, "af30", "Oppo", K_ANDROID), data(0x072F, "af30", "OnePlus", K_ANDROID),
+  // Phones that rotate their address: Samsung 02 18, Xiaomi with FDAA.
+  data(0x0075, "0218", "Samsung", K_ANDROID), data(0x038F, "2d11", "Xiaomi", K_ANDROID),
+  data(0x038F, "1c11", "Xiaomi", K_ANDROID), data(0x038F, "1f11", "Xiaomi", K_ANDROID),
+  data(0x038F, "2011", "Xiaomi", K_ANDROID), data(0x038F, "2311", "Xiaomi", K_ANDROID),
+  data(0x038F, "2411", "Xiaomi", K_ANDROID), data(0x038F, "2711", "Xiaomi", K_ANDROID),
+  data(0x038F, "2811", "Xiaomi", K_ANDROID), data(0x038F, "2b11", "Xiaomi", K_ANDROID),
+  data(0x038F, "2c11", "Xiaomi", K_ANDROID),
+  data(0x012D, "0400", "Sony", K_EARBUDS),            // Sony headphones (also send Sony's FD82)
+  // iBeacon (02 15), some with the company ID byte-swapped; Princess Cruises' Ocean Medallion.
+  data(0x4C00, "0215", "iBeacon", K_BEACON), data(0x0CA5, "0215", "Ocean Medallion", K_BEACON),
   data(0x0075, "4204", "Samsung TV", K_MEDIA), data(0xB5B5, "13", "EcoFlow", K_HOME),
   data(0x094F, "01", "MikroTik BLE tag", K_BEACON), data(0x089A, "01", "Teltonika EYE", K_BEACON),
   data(0x094A, "02", "Zwift controller", K_FITNESS), data(0x094A, "03", "Zwift controller", K_FITNESS),
@@ -55,7 +67,12 @@ static constexpr Rule RULES[] = {
   // ---- services ----
   // Trackers. FCB2: DULT, Apple and Google's unwanted-tracker standard.
   service(0xFD5A, "Samsung", K_TRACKER), service(0xFEED, "Tile", K_TRACKER), service(0xFEEC, "Tile", K_TRACKER),
+  service(0xFE9F, "Google", K_ANDROID),                  // all zeros, from rotating addresses: phones
+  service(0x1803, "", K_TRACKER),                       // Link Loss: key finders
   service(0xFE33, "Chipolo", K_TRACKER), service(0xFCB2, "", K_TRACKER),
+  // Samsung Find My Mobile: FD69 from a phone or tablet in lost mode, FD59 from a SmartTag
+  // not yet registered (Yu et al., USENIX Security 2024, arXiv 2210.14702).
+  service(0xFD59, "Samsung", K_TRACKER), service(0xFD69, "Samsung", K_ANDROID),
   // Heart rate, running, cycling, scales, blood pressure, glucose, gym machines.
   service(0x180D, "", K_FITNESS), service(0x1814, "", K_FITNESS), service(0x1816, "", K_FITNESS),
   service(0x1818, "", K_FITNESS), service(0x181D, "", K_FITNESS), service(0x1810, "", K_FITNESS),
@@ -74,6 +91,12 @@ static constexpr Rule RULES[] = {
   // Airoha, an earbud chip: it spells "AirohaBLE". Other bytes sit where its company ID should be.
   service("5052494d-2dab-0341-6972-6f6861424c45", "Airoha", K_EARBUDS, SURE),
   service("\?\?\?\?\?\?\?\?-0000-1000-0000-d8492fffa821", "", K_CAMERA),       // Canon's EOS cameras; it makes printers too
+  service("dc405470-a351-4a59-97d8-2e2e3b207fbb", "Sony", K_EARBUDS),   // Sony headphone control (RACE)
+  service("0f291746-0c80-4726-87a7-3c501fd3b4b6", "Ricoh", K_CAMERA),    // Ricoh GR and Theta cameras
+  service("fea05c6a-0100-491c-b1fc-57806cdeac77", "Electro-Voice", K_MEDIA),  // EV QuickSmart speakers
+  service("5857a678-87c6-11eb-8dcd-0242ac130003", "S3XY Buttons", K_CAR),     // Tesla button pad
+  service("e7810a71-73ae-499d-8c15-faa9aef0c3f2", "", K_PRINTER),        // thermal and label printers
+  service(0xFEF1, "CSR", K_EARBUDS),                                     // CSR audio chips
   service(0xFE2C, "Google", K_EARBUDS),                  // Fast Pair
   service(0xFDCE, "Sennheiser", K_EARBUDS), service(0xFDDF, "Harman", K_EARBUDS),
   // Bose's maker data doesn't start with its company ID: it reads as 0x0310 or 0x0110.
@@ -86,7 +109,7 @@ static constexpr Rule RULES[] = {
   // A maker, but of many kinds of thing.
   service(0xFDEE, "Huawei", K_UNKNOWN), service(0xFE08, "Microsoft", K_UNKNOWN),
   service("2dd10010-1c37-452d-8979-d1b4a787d0a4", "Dyson", K_HOME),
-  service(0xFE03, "Amazon", K_UNKNOWN), service(0xFE00, "Amazon", K_UNKNOWN),
+  service(0xFE03, "Amazon Echo", K_MEDIA), service(0xFE00, "Amazon", K_UNKNOWN),
   // The app, not a maker: classify() makes it a phone if the address changes.
   service("3e1d50cd-7e3e-427d-8e1c-b78aa87fe624", "Spotify", K_UNKNOWN),
   service(0xFDE3, "Abbott", K_FITNESS),                  // glucose sensors
@@ -201,6 +224,7 @@ static constexpr Rule RULES[] = {
   // WH-, WF-: Sony; ATH-: Audio-Technica; MOMENTUM, ACCENTUM: Sennheiser; OpenRun: Shokz;
   // Liberty: Anker Soundcore.
   name("*buds*", K_EARBUDS), name("*airpods*", K_EARBUDS), name("*beats*", K_EARBUDS),
+  name("oppo enco*", K_EARBUDS, "Oppo"),
   name("*wh-*", K_EARBUDS), name("*wf-*", K_EARBUDS), name("*headphone*", K_EARBUDS),
   name("*jabra*", K_EARBUDS), name("*ath-*", K_EARBUDS), name("*bose*", K_EARBUDS),
   name("*jbl*", K_EARBUDS), name("*momentum*", K_EARBUDS), name("*linkbuds*", K_EARBUDS),
@@ -220,6 +244,10 @@ static constexpr Rule RULES[] = {
   // trackers; CFMOTO: motorbikes and quad bikes. lime-: Lime share bikes and scooters; MIScooter:
   // Xiaomi; NBScooter: Segway-Ninebot. CCC3: a digital car key (see service FFF5).
   name("*mgi_navigator*", K_CAR), name("ario_*", K_CAR), name("hb_*", K_CAR), name("*byd*", K_CAR, "BYD"),
+  name("*tws*", K_EARBUDS), name("st-speed*", K_FITNESS),            // TWS: true wireless earbuds
+  name("blufi_*", K_HOME), name("iot ble", K_HOME),                  // BluFi: Espressif Wi-Fi setup
+  name("azdome*", K_CAR, "AZDOME dashcam"), name("dashview*", K_CAR, "Dashcam"),
+  name("ledble-*", K_HOME, "LED lights"), name("*le_audio", K_EARBUDS),
   name("*blackvue*", K_CAR), name("*70mai*", K_CAR), name("*obd*", K_CAR), name("*fmc130*", K_CAR),
   name("*fmc920*", K_CAR), name("cfmoto*", K_CAR), name("*tesla*", K_CAR), name("*~car~*", K_CAR),
   name("*lime-*", K_CAR), name("*scooter*", K_CAR), name("*e-bike*", K_CAR), name("*ebike*", K_CAR),
@@ -361,6 +389,8 @@ static constexpr Rule RULES[] = {
   name("lg ck99*", K_MEDIA, "LG speaker"), name("lg ckm4*", K_MEDIA, "LG speaker"),
   name("lg cl98*", K_MEDIA, "LG speaker"), name("lg s20a*", K_MEDIA, "LG speaker"),
   name("lhb-*", K_GAMING, "Lighthouse"), name("+limitless", K_GLASSES, "Limitless Pendant"),
+  // Wi-Fi and 4G boxes with Quectel radios, named by room: "upstairs.A5.WIFI", "Bar.A5.4G".
+  name("*.a5.wifi", K_NETWORK), name("*.a5.4g", K_NETWORK), name("gateway ble", K_NETWORK),
   name("linksys*", K_NETWORK, "Linksys"), name("lciremote*", K_CAR, "Lippert"),
   name("+lockly", K_HOME, "Lockly"), name("+logitech", K_INPUT, "Logitech"),
   name("m720 triathlon", K_INPUT, "Logitech"), name("+deauther", K_HACKING, "Marauder / Deauther"),
@@ -484,7 +514,7 @@ static constexpr Rule RULES[] = {
   maker(0x000F, "Broadcom", K_UNKNOWN),
   maker(0x000A, "Qualcomm", K_UNKNOWN),
   maker(0x05A7, "Sonos", K_MEDIA),
-  maker(0x08AA, "DJI", K_UNKNOWN),
+  maker(0x08AA, "DJI", K_DRONE),
   maker(0x067C, "Tile", K_TRACKER),
   maker("Sennheiser", K_EARBUDS),
   maker("Chipolo", K_TRACKER),
@@ -501,6 +531,32 @@ static constexpr Rule RULES[] = {
   maker(0x020E, "Omron", K_FITNESS),                // health monitors
   maker("Verkada", K_HOME),                         // cameras and door locks
   maker("JM Zengge", K_HOME),                       // light controllers
+  maker("FUJIFILM", K_CAMERA), maker("SIGMA", K_CAMERA),
+  maker("Audio-Technica", K_EARBUDS), maker("Nura", K_EARBUDS), maker("Razer", K_EARBUDS),
+  maker("vivo Mobile", K_ANDROID), maker("Honor Device", K_ANDROID), maker("TRANSSION", K_ANDROID),
+  maker("8Bitdo", K_GAMING), maker("Holy Stone", K_DRONE), maker("Raspberry Pi", K_COMPUTER),
+  maker("TP-Link", K_NETWORK), maker("Elatec", K_ACCESS),             // Elatec: card readers
+  maker("Ypsomed", K_FITNESS),                      // insulin pens and pumps
+  maker("Niko", K_HOME), maker("AwoX", K_HOME),     // switches; smart lights
+  maker("Guangzhou Shiyuan", K_MEDIA),              // CVTE: TVs and displays
+  maker("Zhong Shan City Richsound", K_MEDIA), maker("Edifier", K_MEDIA),   // speakers
+  maker("FedEx", K_TRACKER),                        // parcel trackers
+  maker("Sunitec", K_EARBUDS), maker("Tiinlab", K_EARBUDS),          // headsets; earphones (FCC 2ASDI)
+  maker("Guangxi Hesheng", K_EARBUDS), maker("Dongguan Liesheng", K_EARBUDS),   // QCY; Haylou
+  maker("Shenzhen Boomtech", K_EARBUDS),            // Bluetooth headphone and TWS designs
+  maker("Dongguan Huayin", K_EARBUDS),              // dual-mode audio, its address in the data
+  maker("Suzhou Pairlink", K_HOME),                 // Bluetooth mesh lighting
+  maker("Mahr", K_OTHER),                           // measuring gauges
+  maker(0x026C, "Efento", K_HOME), maker("Efento", K_HOME),   // temperature and humidity loggers
+  service(0xFEB1, "Electronics Tomorrow", K_HOME),  // weather stations, temperature loggers
+  maker("u-blox", K_OTHER),                         // industrial Bluetooth modules and serial adapters
+  maker("Cambridge Silicon Radio", K_EARBUDS),      // CSR audio chips: headphones and speakers
+  maker(0x0E25, "Hikvision", K_CAMERA), maker("Hikvision", K_CAMERA),   // security cameras
+  maker("Nanjing Magewell", K_OTHER),               // video capture and streaming boxes
+  name("ev07b*", K_TRACKER, "Eview"),               // Eview EV-07B GPS SOS pendant
+  name("fm?00?_*", K_CAR, "Teltonika"),           // FMB001/FMC001/FMM001 OBD vehicle trackers
+  maker(0x05D6, "Jieli", K_EARBUDS),                // Jieli audio chips: earbuds and speakers
+  name("bass b*", K_EARBUDS, "Baseus"),             // Baseus Bass BP1, BS1, BC1, BF1 earbuds
   maker(0x022B, "Tesla", K_CAR),
   maker(0x02AB, "BBPOS", K_PAY),                    // card readers: Stripe's
   maker(0x0AEB, "Square", K_PAY),
