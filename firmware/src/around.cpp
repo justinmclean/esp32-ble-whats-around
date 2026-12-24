@@ -28,13 +28,13 @@
 // counted over the last minute: one device can briefly count twice when it changes.
 // Addresses are scrambled with a random number picked at each start.
 //
-// Unknown devices are logged to the SD card, if one is in, so they can be worked out later:
-// /whats-around/unknown.jsonl, one JSON object per line, with the real address, name and the
-// advert's raw bytes and fields. Each address is logged the first time it is Unknown in a
+// With an SD card in, adverts are logged so they can be worked out later, one JSON object per
+// line, with the real address, name, the kind it was sorted as, and the advert's raw bytes and
+// fields. Unknown devices go to /whats-around/unknown.jsonl. Every device, sorted or not, goes
+// to /whats-around/all.jsonl, but only after "all" on serial turns it on. In each, an address is logged the first time it is seen in a
 // session, then again if its advert changes, at most once every 5 minutes, or if its signal
-// is much stronger than in any earlier line. At 4 MB the
-// file becomes unknown.old.jsonl, replacing the last one, so the log stays under about 8 MB.
-// Nothing else is saved.
+// is much stronger than in any earlier line. A full file (unknown 4 MB, all 32 MB) becomes
+// its .old.jsonl, replacing the last one. Nothing else is saved.
 //
 // Tap a kind to list its devices, nearest first; tap a device for its detail: name, maker,
 // signal and rough distance, closer or farther, how long it has been around, whether its
@@ -45,7 +45,8 @@
 //
 // Serial: "log" prints the counts every 5 s; "unknown" lists the maker and service IDs of
 // unsorted devices; "ages" shows how long addresses live, by kind; "apple" counts the devices
-// sending each Apple message type; "shot" saves the screen; "tap X Y" touches it.
+// sending each Apple message type; "all" turns logging every device on or off (off at each
+// start); "shot" saves the screen; "tap X Y" touches it.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
 #include <SD.h>
@@ -128,7 +129,7 @@ struct Device {
   int8_t rssi, rssiMark, rssiWas;                    // now, 5 s ago and 10 s ago: closer or farther
   uint8_t kind, fixed;
   uint16_t maker, company, uuid;                     // maker: the index of a rule, or NO_MAKER
-  char name[24];                                     // shown while heard; stored only in the unknown log
+  char name[24];                                     // shown while heard; stored only in the logs
   uint8_t addr[6], addrType, conn;
   Oui oui;                                           // the address register's maker, public addresses only
   uint16_t ouiMaker;                                 // that maker in the app's own list, or NO_MAKER
@@ -201,62 +202,88 @@ static void forgetOld(uint32_t now) {
   nDev = j;
 }
 
-// ---- the unknown log ----------------------------------------------------------------------
-// Unknown devices, one JSON object per line, on the SD card if one is in. See the top of the
-// file for what is kept and when.
-static const char *LOG_DIR = "/whats-around", *LOG_FILE = "/whats-around/unknown.jsonl",
-                  *LOG_OLD = "/whats-around/unknown.old.jsonl", *OUI_FILE = "/whats-around/oui.bin";
-static const uint32_t LOG_MAX = 4u << 20;          // 4 MB, then a new file
+// ---- the logs -----------------------------------------------------------------------------
+// Adverts, one JSON object per line, on the SD card if one is in: the unknown devices, and
+// every device. See the top of the file for what is kept and when.
+static const char *LOG_DIR = "/whats-around", *OUI_FILE = "/whats-around/oui.bin";
 static const uint32_t LOG_AGAIN_MS = 5 * 60000;    // a changed advert: at most this often per address
-static File logFile;
 static const int LOG_NEARER_DB = 10, LOG_NEARER_MIN = -85;   // much stronger than last logged: log it again
-static bool logOn;
-static uint32_t bootId, logLines;
+static uint32_t bootId;
 
-// What has been logged this session, by address: an open-addressing table, cleared when 3/4
+// What a log has taken this session, by address: an open-addressing table, cleared when 3/4
 // full (after thousands of addresses), so a long session can't run out of room.
 struct Logged { uint32_t addr, adv, at; int8_t best; };   // best: the strongest signal logged
 enum { NLOGGED = 8192 };
-static Logged *logged;                             // in PSRAM
-static int nLogged;
+struct Log {
+  const char *file, *old, *what;
+  uint32_t max;                                    // this big, then a new file
+  File f;
+  bool on;
+  uint32_t lines;
+  Logged *seen;                                    // in PSRAM
+  int nSeen;
+};
+static Log unknownLog = {"/whats-around/unknown.jsonl", "/whats-around/unknown.old.jsonl", "unknown log", 4u << 20};
+static Log allLog = {"/whats-around/all.jsonl", "/whats-around/all.old.jsonl", "all log", 32u << 20};
+
+static bool sdReady;
+
+static void openLog(Log &g) {
+  if (!g.seen) g.seen = (Logged *)ps_calloc(NLOGGED, sizeof(Logged));
+  g.f = SD.open(g.file, FILE_APPEND);
+  g.on = g.seen && g.f;
+  Serial.printf("%s: %s %s\n", g.what, g.file, g.on ? "open" : "won't open");
+}
 
 static void startLog() {
-  logged = (Logged *)ps_calloc(NLOGGED, sizeof(Logged));
   bootId = esp_random();
   // As M5Unified's own SD example mounts the card: SPI, with the board's pins.
   int cs = M5.getPin(m5::pin_name_t::sd_spi_cs);
-  if (cs < 0 || !logged) return;
+  if (cs < 0) return;
   SPI.begin(M5.getPin(m5::pin_name_t::sd_spi_sclk), M5.getPin(m5::pin_name_t::sd_spi_miso),
             M5.getPin(m5::pin_name_t::sd_spi_mosi), cs);
-  if (!SD.begin(cs, SPI, 25000000)) { Serial.println("unknown log: no SD card"); return; }
+  if (!SD.begin(cs, SPI, 25000000)) { Serial.println("logs: no SD card"); return; }
   if (!SD.exists(LOG_DIR)) SD.mkdir(LOG_DIR);
   ouiFile = SD.open(OUI_FILE, FILE_READ);
   ouiN = ouiFile ? ouiFile.size() / OUI_REC : 0;
   Serial.printf("address register: %s, %u makers\n", OUI_FILE, (unsigned)ouiN);
-  logFile = SD.open(LOG_FILE, FILE_APPEND);
-  logOn = (bool)logFile;
-  Serial.printf("unknown log: %s %s\n", LOG_FILE, logOn ? "open" : "won't open");
+  sdReady = true;
+  openLog(unknownLog);
+}
+
+// "all" on serial: log every device too, or stop. Off at each start.
+static void toggleAllLog() {
+  if (allLog.on) {
+    M5.Display.waitDMA();
+    allLog.f.close();
+    allLog.on = false;
+    Serial.printf("%s: off, %u lines this session\n", allLog.what, (unsigned)allLog.lines);
+  } else if (sdReady) {
+    openLog(allLog);
+  } else {
+    Serial.println("all log: no SD card");
+  }
 }
 
 // Whether to log this advert: the first for its address, a changed one 5 minutes on, or one
 // much stronger than any logged so far, so the log shows how close each device came.
-static bool logDue(const Advert &x, uint32_t now) {
+static bool logDue(Log &g, const Advert &x, uint32_t now) {
   uint32_t a = fnv(fnv(2166136261u, x.addr, 6), &x.addrType, 1) | 1;   // 0: an empty slot
   uint32_t h = fnv(2166136261u, x.raw, x.rawLen);
   int i = a & (NLOGGED - 1);
-  while (logged[i].addr && logged[i].addr != a) i = (i + 1) & (NLOGGED - 1);
-  Logged &e = logged[i];
+  while (g.seen[i].addr && g.seen[i].addr != a) i = (i + 1) & (NLOGGED - 1);
+  Logged &e = g.seen[i];
   if (e.addr) {
     bool nearer = x.rssi >= LOG_NEARER_MIN && x.rssi >= e.best + LOG_NEARER_DB;
     if (!nearer && (e.adv == h || now - e.at < LOG_AGAIN_MS)) return false;
     e.best = max(e.best, x.rssi);
   } else {
-    if (nLogged >= NLOGGED * 3 / 4) {              // full: start afresh
-      memset(logged, 0, NLOGGED * sizeof(Logged));
-      nLogged = 0;
-      return logDue(x, now);
+    if (g.nSeen >= NLOGGED * 3 / 4) {              // full: start afresh
+      memset(g.seen, 0, NLOGGED * sizeof(Logged));
+      g.nSeen = 0;
+      return logDue(g, x, now);
     }
-    nLogged++;
+    g.nSeen++;
     e.addr = a;
     e.best = x.rssi;
   }
@@ -302,8 +329,29 @@ struct Line {
   }
 };
 
-static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
-  if (!logOn || !logDue(x, now)) return;
+// Writes a line to a log: on a failed write (card out or full) the log stops.
+static void writeLine(Log &g, const char *s, int n) {
+  M5.Display.waitDMA();                            // the card shares the screen's SPI bus
+  if (g.f.write((const uint8_t *)s, n) != (size_t)n) {
+    g.f.close();
+    g.on = false;
+    Serial.printf("%s: write failed, stopped\n", g.what);
+    return;
+  }
+  g.lines++;
+  if (g.f.size() >= g.max) {
+    g.f.close();
+    SD.remove(g.old);
+    SD.rename(g.file, g.old);
+    g.f = SD.open(g.file, FILE_APPEND);
+    g.on = (bool)g.f;
+  }
+}
+
+static void logAdvert(const Advert &x, const Device &d, uint32_t now) {
+  bool toUnknown = d.kind == K_UNKNOWN && unknownLog.on && logDue(unknownLog, x, now);
+  bool toAll = allLog.on && logDue(allLog, x, now);
+  if (!toUnknown && !toAll) return;
   static Line L;
   L.n = 0;
   L.add("{\"boot\":\"%08X\",\"ms\":%u", (unsigned)bootId, (unsigned)now);
@@ -317,6 +365,7 @@ static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
   static const char *TYPES[] = {"public", "random", "public-id", "random-id"};
   L.add(",\"addr_type\":\"%s\",\"fixed\":%s,\"connectable\":%s,\"rssi\":%d", x.addrType < 4 ? TYPES[x.addrType] : "other",
         x.fixed ? "true" : "false", x.conn ? "true" : "false", x.rssi);
+  L.add(",\"kind\":\"%s\"", KIND[d.kind]);
   if (d.maker != NO_MAKER) L.add(",\"maker\":\"%s\"", RULES[d.maker].maker);
   if (d.oui.name[0]) L.add(",\"oui\":\"%s\"%s", d.oui.name, d.oui.chip ? ",\"oui_chip\":true" : "");
   L.add(",\"adv\":");
@@ -364,21 +413,8 @@ static void logUnknown(const Advert &x, const Device &d, uint32_t now) {
   if (u.n) L.add(",\"uuids\":[%s]", u.s);
   if (sd.n) L.add(",\"svc_data\":{%s}", sd.s);
   L.add("}\n");
-  M5.Display.waitDMA();                            // the card shares the screen's SPI bus
-  if (logFile.write((const uint8_t *)L.s, L.n) != (size_t)L.n) {
-    logFile.close();
-    logOn = false;                                 // card out or full: stop
-    Serial.println("unknown log: write failed, stopped");
-    return;
-  }
-  logLines++;
-  if (logFile.size() >= LOG_MAX) {
-    logFile.close();
-    SD.remove(LOG_OLD);
-    SD.rename(LOG_FILE, LOG_OLD);
-    logFile = SD.open(LOG_FILE, FILE_APPEND);
-    logOn = (bool)logFile;
-  }
+  if (toUnknown) writeLine(unknownLog, L.s, L.n);
+  if (toAll) writeLine(allLog, L.s, L.n);
 }
 
 static bool closeOnly;
@@ -782,7 +818,8 @@ static void printCounts() {
   for (int i = 0; i < nDev; i++) byKind[dev[i].kind]++;
   Serial.printf("--- %d devices in the last minute, %u adverts heard, %u dropped\n", nDev,
                 (unsigned)heard, (unsigned)dropped);
-  if (logOn) Serial.printf("  unknown log: %u lines this session\n", (unsigned)logLines);
+  for (Log *g : {&unknownLog, &allLog})
+    if (g->on) Serial.printf("  %s: %u lines this session\n", g->what, (unsigned)g->lines);
   for (int k = 0; k < K_NKIND; k++)
     if (byKind[k]) Serial.printf("  %-22s %d\n", KIND[k], byKind[k]);
 }
@@ -853,6 +890,7 @@ static bool clicked(int &x, int &y) {
       if (!strcmp(line, "unknown")) printUnknown();
       if (!strcmp(line, "ages")) printAges(millis());
       if (!strcmp(line, "apple")) printApple();
+      if (!strcmp(line, "all")) toggleAllLog();
       if (!strncmp(line, "tap ", 4)) sscanf(line + 4, "%d %d", &fakeX, &fakeY);
       len = 0;
     } else if (len < 23) line[len++] = c;
@@ -906,9 +944,14 @@ void loop() {
   static Advert x;
   while (xQueueReceive(adverts, &x, 0)) {
     Device *d = add(x, now);
-    if (d->kind == K_UNKNOWN) logUnknown(x, *d, now);
+    logAdvert(x, *d, now);
   }
-  if (logOn && now - lastFlush >= 5000) { lastFlush = now; M5.Display.waitDMA(); logFile.flush(); }
+  if (now - lastFlush >= 5000) {
+    lastFlush = now;
+    M5.Display.waitDMA();
+    for (Log *g : {&unknownLog, &allLog})
+      if (g->on) g->f.flush();
+  }
   int cx, cy;
   if (clicked(cx, cy)) {
     if (cy >= BTN_Y && buttonAt(cx) == 2) { closeOnly = !closeOnly; page = 0; drawButtons(); }

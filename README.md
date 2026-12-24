@@ -78,10 +78,14 @@ disconnects. Many devices don't accept connections, including most phones and Ap
 AirPlay devices, and some, such as Tiles, won't answer a stranger. The detail screen then
 shows "takes no connections" or "it didn't answer" instead.
 
-## Logging unknown devices
+## Logging devices
 
 With an SD card in, the app logs each **Unknown** device to `/whats-around/unknown.jsonl`
 on the card, so you can work out later what it is. Without a card nothing is logged.
+
+It can also log every device, sorted or not, to `/whats-around/all.jsonl`, to check and
+train the sorting against. This is off at each start: send `all` over USB serial (115200)
+to turn it on, and again to turn it off.
 
 Each line is one JSON object. Fields a device doesn't send are left out.
 
@@ -94,6 +98,7 @@ Each line is one JSON object. Fields a device doesn't send are left out.
 | `fixed` | `true` for a public or random static address (a gadget), `false` for one that changes |
 | `connectable` | Whether it takes connections |
 | `rssi` | Signal strength in dBm. A device that gets much closer is logged again, so its highest `rssi` shows how close it came |
+| `kind` | The kind the app sorted it as, such as `Earbuds, headphones` or `Unknown` |
 | `maker` | The maker's name, if the app knows the maker ID |
 | `oui`, `oui_chip` | The maker the address is registered to, and `true` if that is a radio chip maker |
 | `adv`, `rsp` | The raw advert and scan response, in hex |
@@ -107,12 +112,14 @@ Each line is one JSON object. Fields a device doesn't send are left out.
 
 The app scans passively, so devices never send a scan response and `rsp` is always empty.
 
-To keep the log from repeating itself, each address is logged the first time it sorts as
-Unknown in a session. It is logged again if its advert changes, at most once every 5
-minutes, or if it is at least 10 dB stronger than any earlier line and -85 dBm or better. A device that sends
-several kinds of advert can be logged as Unknown before a later advert sorts it, so a few
-lines may be devices the app does sort. When the file reaches 4 MB it is renamed
-`unknown.old.jsonl`, replacing any older one, so the log never takes more than about 8 MB.
+To keep the logs from repeating themselves, each address is logged the first time it is
+seen in a session (for `unknown.jsonl`, the first time it sorts as Unknown). It is logged
+again if its advert changes, at most once every 5 minutes, or if it is at least 10 dB
+stronger than any earlier line and -85 dBm or better. A device that sends several kinds of
+advert can be logged as Unknown before a later advert sorts it, so a few lines of
+`unknown.jsonl` may be devices the app does sort. When `unknown.jsonl` reaches 4 MB it is
+renamed `unknown.old.jsonl`, replacing any older one, so it never takes more than about
+8 MB. `all.jsonl` does the same at 32 MB, so it stays under about 64 MB.
 
 On the Mac, with the card mounted:
 
