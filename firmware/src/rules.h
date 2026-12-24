@@ -418,6 +418,7 @@ static constexpr Rule RULES[] = {
   name("hem-*", K_FITNESS, "Omron"), name("blesmart_*", K_FITNESS, "Omron"),
   name("onn. tws open-ear pro", K_EARBUDS, "onn."), name("oontz*", K_EARBUDS, "OontZ"),
   name("oral-b toothbrush", K_HOME, "Oral-B"), name("b-hyve*", K_HOME, "Orbit B-hyve"),
+  name("philips s####", K_HOME, "Philips"),              // Philips shavers
   name("osmoaction*", K_CAMERA, "Osmo"), name("osmo action*", K_CAMERA, "Osmo"),
   name("osmopocket*", K_CAMERA, "Osmo"), name("osmo pocket*", K_CAMERA, "Osmo"),
   name("osmo360*", K_CAMERA, "Osmo"), name("osmo 360*", K_CAMERA, "Osmo"),
@@ -663,6 +664,8 @@ static constexpr Rule RULES[] = {
   maker(0x0BA9, "Allterco Robotics", K_HOME),       // Shelly
   maker("Cricut", K_OTHER),                         // craft cutting machines
   maker("Swirl Networks", K_BEACON),                // shop beacons; not by service FEEA, which KOSPET watches send too
+  maker(0x01F4, "Supra", K_ACCESS),                 // UTC Fire and Security: Supra real estate key boxes
+  maker(0x0266, "ThermaCELL", K_OTHER),             // Schawbel Technologies: heated insoles and hand warmers
   maker(0x0A10, "Subaru", K_CAR), maker(0x0725, "Tedee", K_HOME), maker(0x0BA2, "TireCheck", K_CAR),
   maker(0x0977, "Toyota", K_CAR), maker(0x086F, "Trackunit", K_CAR), maker(0x00D9, "Turtle Beach", K_EARBUDS),
   maker(0x07D0, "Tuya", K_HOME), maker(0x0DE8, "Vivint", K_CAMERA), maker(0x0058, "Vizio", K_MEDIA),
