@@ -58,6 +58,7 @@ static constexpr Rule RULES[] = {
   data(0x094A, "07", "Zwift controller", K_FITNESS), data(0x094A, "08", "Zwift controller", K_FITNESS),
   data(0x094A, "09", "Zwift controller", K_FITNESS), data(0x0723, "", "Ford", K_CAR),
   data(0x0915, "", "Honda", K_CAR), data(0x0826, "", "Hyundai", K_CAR), data(0x01AB, "", "Meta", K_UNKNOWN),
+  data(0x011B, "08", "Aruba", K_NETWORK),             // Aruba Wi-Fi access point beacons
   data(0x058E, "", "Meta", K_UNKNOWN), data(0x0D53, "", "Meta", K_UNKNOWN),
   data(0x055A, "", "Sesame", K_HOME),
   // Electric scooters: letters, not a real company ID (github.com/seb5594/hass-ninebot_e_scooters-integration).
