@@ -150,6 +150,7 @@ static constexpr Rule RULES[] = {
   service("2320ae58-8394-4652-95f7-0a872ac0958f", "Blu-PTT button", K_RADIO),
   service(0xFE21, "Bose", K_EARBUDS),
   service("7a230001-5475-a6a4-654c-8431f6ad49c4", "Brilliant Labs glasses", K_GLASSES),
+  service("cd007f80-8b0b-11e6-ae22-56b6b6499611", "Cardo", K_EARBUDS),   // motorcycle intercoms
   service("2a668fa4-2902-4468-8568-3ebe69a930a0", "Cobra", K_CAR),
   service("ce060000-43e5-11e4-916c-0800200c9a66", "Concept2", K_FITNESS),
   service(0xFEBC, "Dexcom", K_FITNESS), service(0x1857, "Electronic shelf label", K_SIGN),
@@ -199,6 +200,7 @@ static constexpr Rule RULES[] = {
   service(0xFDFB, "Tandem", K_FITNESS), service(0xFE96, "Tesla", K_CAR), service(0xFE97, "Tesla", K_CAR),
   service(0x1860, "TPMS service", K_CAR), service(0xFE30, "Volkswagen", K_CAR),
   service(0xFE31, "Volkswagen", K_CAR), service(0xFE79, "Zebra", K_PRINTER),
+  service("331a36f5-2459-45ea-9d95-6142f0c4b307", "Wallbox", K_CAR),     // EV chargers
   // ---- end of services ----
 
   // ---- names ----
@@ -560,6 +562,7 @@ static constexpr Rule RULES[] = {
   name("bass b*", K_EARBUDS, "Baseus"),             // Baseus Bass BP1, BS1, BC1, BF1 earbuds
   name("bowie *", K_EARBUDS, "Baseus"),             // Baseus Bowie H1 Pro headphones
   name("plaud_note*", K_GLASSES, "Plaud Note"),     // the same, as PLAUD_NOTE
+  name("hk10 ultra*", K_WATCH, "HK10 Ultra"),
   name("ryze elevate*", K_WATCH, "Ryze"), name("ryze trek*", K_WATCH, "Ryze"),   // smartwatches
   name("active+ mini", K_WATCH, "Kogan"),           // Kogan Active+ Mini smartwatch
   name("tsth1-b", K_HOME, "TopFlyTech"),            // temperature and humidity sensor
@@ -655,6 +658,11 @@ static constexpr Rule RULES[] = {
   maker(0x0494, "Sennheiser", K_EARBUDS), maker(0x06B1, "SimpliSafe", K_CAMERA),
   maker(0x07CD, "Smart Wave", K_HOME), maker(0x03C2, "Snap Spectacles", K_GLASSES),
   maker(0x01B0, "Star Micronics", K_PRINTER), maker(0x00BA, "Starkey", K_FITNESS),
+  maker("Cochlear", K_FITNESS),                     // hearing implants
+  maker(0x0399, "Nikon", K_CAMERA),
+  maker(0x0BA9, "Allterco Robotics", K_HOME),       // Shelly
+  maker("Cricut", K_OTHER),                         // craft cutting machines
+  maker("Swirl Networks", K_BEACON),                // shop beacons; not by service FEEA, which KOSPET watches send too
   maker(0x0A10, "Subaru", K_CAR), maker(0x0725, "Tedee", K_HOME), maker(0x0BA2, "TireCheck", K_CAR),
   maker(0x0977, "Toyota", K_CAR), maker(0x086F, "Trackunit", K_CAR), maker(0x00D9, "Turtle Beach", K_EARBUDS),
   maker(0x07D0, "Tuya", K_HOME), maker(0x0DE8, "Vivint", K_CAMERA), maker(0x0058, "Vizio", K_MEDIA),
