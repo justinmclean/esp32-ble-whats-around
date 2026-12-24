@@ -557,6 +557,34 @@ static constexpr Rule RULES[] = {
   name("fm?00?_*", K_CAR, "Teltonika"),           // FMB001/FMC001/FMM001 OBD vehicle trackers
   maker(0x05D6, "Jieli", K_EARBUDS),                // Jieli audio chips: earbuds and speakers
   name("bass b*", K_EARBUDS, "Baseus"),             // Baseus Bass BP1, BS1, BC1, BF1 earbuds
+  name("bowie *", K_EARBUDS, "Baseus"),             // Baseus Bowie H1 Pro headphones
+  name("plaud_note*", K_GLASSES, "Plaud Note"),     // the same, as PLAUD_NOTE
+  name("ryze elevate*", K_WATCH, "Ryze"), name("ryze trek*", K_WATCH, "Ryze"),   // smartwatches
+  name("active+ mini", K_WATCH, "Kogan"),           // Kogan Active+ Mini smartwatch
+  name("tsth1-b", K_HOME, "TopFlyTech"),            // temperature and humidity sensor
+  name("sierzega *", K_SIGN, "Sierzega"),           // radar speed display signs
+  name("myzone-*", K_FITNESS, "Myzone"),            // heart rate belts
+  name("m02s_*", K_PRINTER, "Phomemo"),             // Phomemo M02S label printer
+  name("motif *", K_EARBUDS, "Marshall"),           // Marshall Motif earbuds
+  name("edifier*", K_MEDIA, "Edifier"),
+  name("daikin", K_HOME, "Daikin"),                 // air conditioners
+  name("whill*", K_CAR, "WHILL"),                   // electric wheelchairs
+  name("secretlab *", K_HOME, "Secretlab"),         // MAGRGB desk lighting
+  name("x2d 100c*", K_CAMERA, "Hasselblad"),
+  name("ddp??????", K_MEDIA),                       // TVs: CVTE and AltoBeam TV boards, the name ends in the address
+  maker(0x0602, "Geberit", K_HOME), service(0xFD48, "Geberit", K_HOME),   // shower toilets
+  maker(0x009F, "Suunto", K_WATCH), maker(0x01FC, "Wahoo Fitness", K_FITNESS),
+  maker(0x0C81, "Carrier", K_HOME),                 // air conditioning
+  maker(0x00DC, "Procter & Gamble", K_HOME), service(0xFE0D, "Procter & Gamble", K_HOME),   // Oral-B, Braun
+  maker(0x02B6, "Schneider Electric", K_HOME),
+  service(0xFD77, "Withings", K_FITNESS),
+  service(0xFEFF, "GN Netcom", K_EARBUDS),          // Jabra
+  data(0x0526, "beac", "Honeywell", K_BEACON),      // AltBeacon
+  maker(0x0488, "Automotive Data Solutions", K_CAR),   // remote car starters
+  maker(0x034C, "HM Electronics", K_EARBUDS),       // drive-through headsets
+  maker(0x0876, "SmartResQ", K_FITNESS),            // CPR training
+  maker(0x1050, "Hangzhou Sneuro Medical", K_FITNESS),
+  maker(0x02D9, "Fliegl", K_CAR),                   // farm trailers
   maker(0x022B, "Tesla", K_CAR),
   maker(0x02AB, "BBPOS", K_PAY),                    // card readers: Stripe's
   maker(0x0AEB, "Square", K_PAY),
