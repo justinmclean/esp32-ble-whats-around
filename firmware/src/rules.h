@@ -151,8 +151,10 @@ static constexpr Rule RULES[] = {
   service(0xFE21, "Bose", K_EARBUDS),
   service("7a230001-5475-a6a4-654c-8431f6ad49c4", "Brilliant Labs glasses", K_GLASSES),
   service("cd007f80-8b0b-11e6-ae22-56b6b6499611", "Cardo", K_EARBUDS),   // motorcycle intercoms
+  service("cd007f83-8b0b-11e6-ae22-56b6b6499611", "Cardo", K_EARBUDS),   // the same, Bluetooth LE only
   service("2a668fa4-2902-4468-8568-3ebe69a930a0", "Cobra", K_CAR),
   service("ce060000-43e5-11e4-916c-0800200c9a66", "Concept2", K_FITNESS),
+  service("6a4e3200-667b-11e3-949a-0800200c9a66", "Garmin Varia", K_FITNESS),   // bike radar tail lights
   service(0xFEBC, "Dexcom", K_FITNESS), service(0x1857, "Electronic shelf label", K_SIGN),
   service("b5e22de9-31ee-42ab-be6a-9be0837aa344", "Escort", K_CAR), service(0xFE9A, "Estimote", K_BEACON),
   service(0xFD63, "Fitbit", K_WATCH),
