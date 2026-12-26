@@ -164,6 +164,7 @@ static constexpr Rule RULES[] = {
   service("1a3fd0e7-b1f3-ac9e-2e49-b647b2c4f8da", "Friend Pendant", K_GLASSES),
   service(0xFE1F, "Garmin", K_WATCH), service(0xFE48, "GM phone-as-key", K_CAR),
   service(0xFEFE, "GN Hearing", K_FITNESS), service(0xFEA0, "Google Cast", K_MEDIA),
+  service(0xFDB3, "Audiodo", K_EARBUDS),           // personalised sound in headphones
   service(0xFEA5, "GoPro", K_CAMERA), service(0xFEA6, "GoPro", K_CAMERA),
   service("1276aaee-df5e-11e6-bf01-fe55135034f3", "goTenna", K_RADIO),
   service("f0abaaee-ebfa-f96f-28da-076c35a521db", "goTenna", K_RADIO),
@@ -576,6 +577,10 @@ static constexpr Rule RULES[] = {
   name("hk10 ultra*", K_WATCH, "HK10 Ultra"),
   name("ryze elevate*", K_WATCH, "Ryze"), name("ryze trek*", K_WATCH, "Ryze"),   // smartwatches
   name("active+ mini", K_WATCH, "Kogan"),           // Kogan Active+ Mini smartwatch
+  name("active+ ii", K_WATCH, "Kogan"),             // Kogan Active+ II smartwatch
+  name("keepb5-*", K_WATCH, "Keep"),                // Keep B5 fitness band
+  name("power1000v2-*", K_HOME, "DJI Power"),       // DJI Power 1000 V2 power station
+  name("anko#*", K_UNKNOWN, "Anko"),                // Kmart's brand: watches, scales, speakers
   name("tsth1-b", K_HOME, "TopFlyTech"),            // temperature and humidity sensor
   name("sierzega *", K_SIGN, "Sierzega"),           // radar speed display signs
   name("myzone-*", K_FITNESS, "Myzone"),            // heart rate belts
@@ -616,6 +621,8 @@ static constexpr Rule RULES[] = {
   maker(0x03C1, "Ember Technologies", K_HOME),      // heated mugs
   maker(0x0553, "Nintendo", K_GAMING),
   maker(0x02B2, "Oura Health", K_FITNESS),
+  maker(0x0258, "Devialet", K_MEDIA),               // Phantom speakers, soundbars
+  maker(0x04D0, "Olympus", K_CAMERA),               // OM-D and PEN cameras (OI.Share)
   maker(0x0933, "SRAM", K_FITNESS),                 // bike parts
   maker(0x0157, "Anhui Huami", K_WATCH),            // Amazfit
   maker(0x0DA4, "HP Tuners", K_CAR),                // car tuning: before HP, as names match on their first words
