@@ -338,6 +338,7 @@ static constexpr Rule RULES[] = {
   name("fellow aiden \?\?\?\?", K_HOME, "Fellow Aiden"), name("feniex 4200", K_CAR, "Feniex 4200"),
   name("fi-fc*", K_TRACKER, "Fi"), name("+fieldy", K_GLASSES, "Fieldy"), name("versa 2", K_WATCH, "Fitbit"),
   name("fixd", K_CAR, "FIXD"), name("+flipper", K_HACKING, "Flipper Zero"),
+  name("+fossil", K_WATCH, "Fossil"),
   name("+friend pendant", K_GLASSES, "Friend Pendant"), name("dv3300-*", K_CAR, "Furrion"),
   name("gard pro*", K_CAMERA, "Gard Pro"), name("+garmin", K_WATCH, "Garmin"),
   name("ble_dezl*", K_WATCH, "Garmin"), name("homelink mirror", K_CAR, "Gentex"),
