@@ -44,12 +44,14 @@ static constexpr Rule RULES[] = {
   data(0x079A, "af30", "Oppo", K_ANDROID), data(0x072F, "af30", "OnePlus", K_ANDROID),
   // Phones that rotate their address: Samsung 02 18, Xiaomi with FDAA.
   data(0x0075, "0218", "Samsung", K_ANDROID), data(0x038F, "2d11", "Xiaomi", K_ANDROID),
+  data(0x038F, "1b11", "Xiaomi", K_ANDROID), data(0x038F, "1d11", "Xiaomi", K_ANDROID),
   data(0x038F, "1c11", "Xiaomi", K_ANDROID), data(0x038F, "1f11", "Xiaomi", K_ANDROID),
   data(0x038F, "2011", "Xiaomi", K_ANDROID), data(0x038F, "2311", "Xiaomi", K_ANDROID),
   data(0x038F, "2411", "Xiaomi", K_ANDROID), data(0x038F, "2711", "Xiaomi", K_ANDROID),
   data(0x038F, "2811", "Xiaomi", K_ANDROID), data(0x038F, "2b11", "Xiaomi", K_ANDROID),
   data(0x038F, "2c11", "Xiaomi", K_ANDROID),
   data(0x012D, "0400", "Sony", K_EARBUDS),            // Sony headphones (also send Sony's FD82)
+  data(0x012D, "0300", "Sony", K_CAMERA),             // Sony cameras: 03 00, protocol, 00, model code
   // iBeacon (02 15), some with the company ID byte-swapped; Princess Cruises' Ocean Medallion.
   data(0x4C00, "0215", "iBeacon", K_BEACON), data(0x0CA5, "0215", "Ocean Medallion", K_BEACON),
   data(0x0075, "4204", "Samsung TV", K_MEDIA), data(0xB5B5, "13", "EcoFlow", K_HOME),
@@ -107,8 +109,9 @@ static constexpr Rule RULES[] = {
   service(0xFEF3, "Google", K_ANDROID), service(0xFCF1, "Google", K_ANDROID),   // mostly Android phones
   service(0xFD6F, "Google", K_PHONE),                    // exposure notification
   service(0xFEAA, "Google", K_BEACON),                   // Eddystone
+  service(0xFDEE, "Huawei", K_PHONE),   // random addresses that change every few minutes, one payload following them
   // A maker, but of many kinds of thing.
-  service(0xFDEE, "Huawei", K_UNKNOWN), service(0xFE08, "Microsoft", K_UNKNOWN),
+  service(0xFE08, "Microsoft", K_UNKNOWN),
   service("2dd10010-1c37-452d-8979-d1b4a787d0a4", "Dyson", K_HOME),
   service(0xFE03, "Amazon Echo", K_MEDIA), service(0xFE00, "Amazon", K_UNKNOWN),
   // The app, not a maker: classify() makes it a phone if the address changes.
@@ -277,6 +280,7 @@ static constexpr Rule RULES[] = {
   name("jlab*", K_EARBUDS, "JLab", SURE), name("earfun*", K_EARBUDS, "EarFun"), name("cleer *", K_EARBUDS, "Cleer"),
   name("soundpeats*", K_EARBUDS, "SOUNDPEATS"), name("earset", K_EARBUDS, "Bang & Olufsen"),
   name("b&o*", K_MEDIA, "Bang & Olufsen"),
+  name("*soundbox*", K_MEDIA), name("earcase", K_EARBUDS),
   // FineVu: dash cams. GOFAR: a plug-in car monitor. Zoomo: e-bikes hired to delivery riders.
   name("finevu*", K_CAR, "FineVu"), name("*~gofar~*", K_CAR, "GOFAR"), name("zoomo*", K_CAR, "Zoomo"),
   name("spen *", K_INPUT, "Samsung S Pen"),
@@ -313,6 +317,7 @@ static constexpr Rule RULES[] = {
   name("vr-n7500", K_RADIO, "Benshi radio"), name("vr-n7600", K_RADIO, "Benshi radio"),
   name("db50-b", K_RADIO, "Benshi radio"), name("ptt-z", K_RADIO, "BLE PTT button"),
   name("ptt-az", K_RADIO, "BLE PTT button"), name("ptt-z01", K_RADIO, "BLE PTT button"),
+  name("biggerfive *", K_WATCH, "BIGGERFIVE"),         // kids' fitness bands
   name("bluedriv", K_CAR, "BlueDriver"), name("blueparrott*", K_EARBUDS, "BlueParrott"),
   name("botslab-g980hmc-\?\?\?\?", K_CAR, "Botslab"), name("rj-4230b_*", K_PRINTER, "Brother"),
   name("lmu_*", K_CAR, "CalAmp"), name("eosr50v_\?\?\?\?\?\?", K_CAMERA, "Canon"),
@@ -449,6 +454,7 @@ static constexpr Rule RULES[] = {
   name("+oakley meta", K_UNKNOWN, "Meta"), name("meta rb display*", K_UNKNOWN, "Meta"),
   name("razer *", K_EARBUDS, "Razer"), name("+reolink", K_CAMERA, "Reolink"),
   name("resmed *", K_FITNESS, "ResMed"), name("ring-*", K_HOME, "Ring"), name("rinnai *", K_HOME, "Rinnai"),
+  name("ringconn *", K_FITNESS, "RingConn"),          // smart rings, as Oura's
   name("+rivian", K_CAR, "Rivian"), name("rnode \?\?\?\?", K_RADIO, "RNode"),
   name("pmx-1", K_MEDIA, "Rockford Fosgate"), name("rove_*", K_CAR, "Rove"), name("rt270", K_CAR, "RT270"),
   name("+ruuvi", K_HOME, "Ruuvi"), name("+salto", K_HOME, "SALTO"), name("+samsara", K_CAR, "Samsara"),
@@ -492,6 +498,7 @@ static constexpr Rule RULES[] = {
   name("walkie-talkie", K_RADIO, "Walkie-talkie"), name("whoop*", K_FITNESS, "WHOOP"),
   name("wbb5cp*", K_FITNESS, "WHOOP"), name("com-dex *", K_FITNESS, "Widex"),
   name("+withings", K_FITNESS, "Withings"), name("wbs0*", K_FITNESS, "Withings"),
+  name("elemnt *", K_FITNESS, "Wahoo"),                // ELEMNT bike computers
   name("+bpm connect", K_FITNESS, "Withings"), name("wq-87x*", K_CAR, "WQ scooter"),
   name("wq-88x*", K_CAR, "WQ scooter"), name("+wyzecam", K_CAMERA, "Wyze"),
   name("ssm-bt10", K_RADIO, "Yaesu SSM-BT10"), name("ssm-bt20", K_RADIO, "Yaesu SSM-BT20"),
