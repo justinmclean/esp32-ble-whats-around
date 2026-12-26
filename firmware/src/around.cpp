@@ -31,7 +31,7 @@
 // With an SD card in, adverts are logged so they can be worked out later, one JSON object per
 // line, with the real address, name, the kind it was sorted as, and the advert's raw bytes and
 // fields. Unknown devices go to /whats-around/unknown.jsonl. Every device, sorted or not, goes
-// to /whats-around/all.jsonl, but only after "all" on serial turns it on. In each, an address is logged the first time it is seen in a
+// to /whats-around/all.jsonl. In each, an address is logged the first time it is seen in a
 // session, then again if its advert changes, at most once every 5 minutes, or if its signal
 // is much stronger than in any earlier line. A full file (unknown 4 MB, all 32 MB) becomes
 // its .old.jsonl, replacing the last one. Nothing else is saved.
@@ -45,7 +45,7 @@
 //
 // Serial: "log" prints the counts every 5 s; "unknown" lists the maker and service IDs of
 // unsorted devices; "ages" shows how long addresses live, by kind; "apple" counts the devices
-// sending each Apple message type; "all" turns logging every device on or off (off at each
+// sending each Apple message type; "all" turns logging every device off or on (on at each
 // start); "shot" saves the screen; "tap X Y" touches it.
 #include <M5Unified.h>
 #include <NimBLEDevice.h>
@@ -249,9 +249,10 @@ static void startLog() {
   Serial.printf("address register: %s, %u makers\n", OUI_FILE, (unsigned)ouiN);
   sdReady = true;
   openLog(unknownLog);
+  openLog(allLog);
 }
 
-// "all" on serial: log every device too, or stop. Off at each start.
+// "all" on serial: stop logging every device, or start again. On at each start.
 static void toggleAllLog() {
   if (allLog.on) {
     M5.Display.waitDMA();

@@ -83,9 +83,9 @@ shows "takes no connections" or "it didn't answer" instead.
 With an SD card in, the app logs each **Unknown** device to `/whats-around/unknown.jsonl`
 on the card, so you can work out later what it is. Without a card nothing is logged.
 
-It can also log every device, sorted or not, to `/whats-around/all.jsonl`, to check and
-train the sorting against. This is off at each start: send `all` over USB serial (115200)
-to turn it on, and again to turn it off.
+It also logs every device, sorted or not, to `/whats-around/all.jsonl`, to check and
+train the sorting against. This is on at each start: send `all` over USB serial (115200)
+to turn it off, and again to turn it back on.
 
 Each line is one JSON object. Fields a device doesn't send are left out.
 
