@@ -584,6 +584,10 @@ static constexpr Rule RULES[] = {
   name("tsth1-b", K_HOME, "TopFlyTech"),            // temperature and humidity sensor
   name("sierzega *", K_SIGN, "Sierzega"),           // radar speed display signs
   name("myzone-*", K_FITNESS, "Myzone"),            // heart rate belts
+  name("acaia*", K_HOME, "Acaia"),                  // coffee scales
+  name("+nutale", K_TRACKER, "Nutale"),             // item trackers
+  name("smart ring", K_FITNESS),                    // unbranded smart rings
+  name("ap_locate #####", K_BEACON),                // location beacons, seen at MONA, Hobart
   name("m02s_*", K_PRINTER, "Phomemo"),             // Phomemo M02S label printer
   name("motif *", K_EARBUDS, "Marshall"),           // Marshall Motif earbuds
   name("edifier*", K_MEDIA, "Edifier"),
@@ -623,6 +627,12 @@ static constexpr Rule RULES[] = {
   maker(0x02B2, "Oura Health", K_FITNESS),
   maker(0x0258, "Devialet", K_MEDIA),               // Phantom speakers, soundbars
   maker(0x04D0, "Olympus", K_CAMERA),               // OM-D and PEN cameras (OI.Share)
+  maker(0x02A0, "Polaroid", K_CAMERA),              // listed as Impossible Camera: Flip, Now+, I-2
+  maker(0x0450, "Teenage Engineering", K_MEDIA),    // CH-8 singing dolls, OB-4 speaker
+  maker(0x01F9, "Medtronic", K_FITNESS),            // glucose sensors, as Dexcom's
+  maker(0x035E, "Naya Health", K_FITNESS),          // breast pumps
+  maker(0x00A4, "LINAK", K_HOME),                   // standing desk controls
+  maker(0x05B2, "Carel", K_OTHER),                  // refrigeration and air-conditioning controllers
   maker(0x0933, "SRAM", K_FITNESS),                 // bike parts
   maker(0x0157, "Anhui Huami", K_WATCH),            // Amazfit
   maker(0x0DA4, "HP Tuners", K_CAR),                // car tuning: before HP, as names match on their first words
